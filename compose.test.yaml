@@ -29,7 +29,14 @@ services:
   user-service:
     environment: *test-auth-env
   activity-service:
-    environment: *test-auth-env
+    environment:
+      <<: *test-auth-env
+      # Fast feedback in tests: no minimum interval between manual syncs.
+      MANUAL_SYNC_MIN_INTERVAL_SECONDS: "0"
+  activity-worker:
+    environment:
+      <<: *test-auth-env
+      WORKER_POLL_SECONDS: "0.5"
   training-service:
     environment: *test-auth-env
   coach-service:
@@ -51,6 +58,8 @@ services:
         condition: service_healthy
       activity-service:
         condition: service_healthy
+      activity-worker:
+        condition: service_healthy
       training-service:
         condition: service_healthy
       coach-service:
@@ -66,6 +75,7 @@ services:
       POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
       USER_DB_PASSWORD: ${USER_DB_PASSWORD}
       ACTIVITY_DB_PASSWORD: ${ACTIVITY_DB_PASSWORD}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD}
       COACH_DB_PASSWORD: ${COACH_DB_PASSWORD}
       PROGRESS_DB_PASSWORD: ${PROGRESS_DB_PASSWORD}

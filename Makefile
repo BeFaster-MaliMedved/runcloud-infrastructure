@@ -8,7 +8,8 @@ DB          ?= user_db
 
 .PHONY: help env up up-dev down reset ps logs migrate migrate-status db-init psql \
         kafka-topics kafka-describe test test-contracts test-integration test-repos lint \
-        clone status sync-auth check-auth test-auth gateway-reload up-devauth
+        clone status sync-auth check-auth test-auth gateway-reload up-devauth \
+        trigger-sync
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -51,6 +52,10 @@ db-init: ## Re-run the (idempotent) database/role initialization script
 
 psql: ## Open psql as the superuser (make psql DB=activity_db)
 	$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d $(DB)'
+
+# ------------------------------------------------------------------ activity sync
+trigger-sync: ## Queue scheduled (incremental) syncs for all healthy connections, like the future timer
+	$(COMPOSE) exec -T activity-service python -m app.cli trigger-scheduled-sync
 
 # ------------------------------------------------------------------ kafka
 kafka-topics: ## List Kafka topics

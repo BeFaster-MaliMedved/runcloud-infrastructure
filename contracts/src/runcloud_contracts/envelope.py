@@ -43,6 +43,11 @@ class EventEnvelope(BaseModel):
     )
     causation_id: UUID | None = Field(default=None, description="event_id of the event that caused this one.")
     user_id: str | None = Field(default=None, max_length=128, description="Stable external user identifier.")
+    aggregate_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="ID of the entity the event is about (e.g. the activity ID); also the ordering key.",
+    )
     payload: dict[str, Any] = Field(default_factory=dict)
 
     def to_json_bytes(self) -> bytes:

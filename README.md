@@ -8,10 +8,14 @@ changes for the runner to approve. It is a Cloud Computing course project (Group
 local Docker Compose stack, Kong gateway configuration, PostgreSQL and Kafka setup, the shared
 contracts package, cross-service integration tests and project documentation.
 
-> **Status: Milestone 2 – authentication and user profiles.** Sign-up and sign-in with Microsoft
-> Entra External ID, token validation in every service, Kong hardening (rate and size limits,
-> blocked internal routes) and the User Service (profile, preferences, availability). Live
-> sign-in needs a one-time manual tenant setup: see
+> **Status: Milestone 3 – activity import.** The Activity Service connects a runner's Garmin
+> account (official Garmin Connect **Personal API**, the user's own key) or a clearly labelled
+> **demo data** source, synchronizes runs in a background worker (durable jobs, retries, crash
+> recovery), normalizes and deduplicates them, accepts manual entries and publishes `activity.*`
+> events to Kafka through a transactional outbox. The real Garmin path is tested against a stub
+> of Garmin's documented API only; **live verification with a real key is pending** (opt-in test:
+> [Garmin setup](docs/integrations/garmin-setup.md)).
+> Milestone 2 (Entra External ID sign-in) still needs its one-time manual tenant setup:
 > [Entra External ID setup](docs/authentication/entra-external-id-setup.md). Implemented versus
 > planned: [architecture overview](docs/architecture/overview.md).
 
@@ -26,7 +30,8 @@ contracts package, cross-service integration tests and project documentation.
 | Gateway | Kong 3.9 (DB-less, declarative) |
 | Identity | Microsoft Entra External ID (MSAL React, PKCE); JWT validation with PyJWT (`runcloud_auth`) |
 | Tooling | Docker Compose, uv, Ruff, pytest, ESLint, Vitest, GitHub Actions |
-| Later milestones | Garmin Connect, Groq LLM API, AKS, Helm, Terraform, Prometheus/Grafana/Loki |
+| Integrations | Garmin Connect Personal API (httpx), Fernet credential encryption (`cryptography`), Kafka producer (`confluent-kafka`) |
+| Later milestones | Groq LLM API, AKS, Helm, Terraform, Prometheus/Grafana/Loki |
 
 ## 2. Repository structure
 
@@ -56,9 +61,9 @@ runcloud-infrastructure/
 ├── kong/kong.yml           # gateway routes, CORS, request IDs, rate/size limits, internal-route block
 ├── postgres/init/          # creates the five databases and roles
 ├── kafka/                  # topic list and creation script
-├── contracts/              # runcloud-contracts package: event envelope, topics, headers
+├── contracts/              # runcloud-contracts package: event envelope, topics, headers; proto/ (gRPC contracts)
 ├── auth/                   # runcloud-auth package: token validation (vendored into each service)
-├── tests/integration/      # cross-service tests (databases, gateway, Kafka, auth, users)
+├── tests/integration/      # cross-service tests (databases, gateway, Kafka, auth, users, activities)
 ├── tests/test_idp/         # TEST-ONLY OpenID Connect provider for the integration tests
 ├── scripts/                # clone / status / test-all / sync-auth helpers
 ├── docs/                   # architecture, authentication, development and API docs
@@ -139,9 +144,25 @@ services `127.0.0.1:8101–8105`): `make up-dev`.
 | Health | http://localhost:8000/api/users/health/live · `/health/ready` |
 | OpenAPI docs | http://localhost:8000/api/users/docs (same pattern for every service) |
 | User API (authenticated) | http://localhost:8000/api/users/v1/me (`/preferences`, `/unavailability`) |
+| Activity API (authenticated) | http://localhost:8000/api/activities/v1/activities (`/connection`, `/sync`): [API reference](docs/api/activity-service.md) |
 
 PostgreSQL, Kafka, the services' own ports and the Kong Admin API are **not** published by default.
 Gateway conventions: [docs/api/gateway.md](docs/api/gateway.md).
+
+### Activities: Garmin or demo data
+
+Sign in, open **Garmin** and either paste your own Garmin **Personal API key** or choose a **demo
+scenario**. The `activity-worker` container runs the synchronization; **Activities** lists the
+runs, and **Add run manually** records one by hand. Without a Garmin account, demo data
+demonstrates the full flow (connect → sync → history → Kafka events). Details:
+[Garmin setup](docs/integrations/garmin-setup.md).
+
+```bash
+make trigger-sync            # queue scheduled (incremental) syncs, like the future Azure timer
+make logs S=activity-worker  # watch synchronization and outbox publishing
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+    --bootstrap-server localhost:9092 --topic runcloud.activities --from-beginning
+```
 
 ## 7. Migrations
 
@@ -159,7 +180,7 @@ cd ../runcloud-user-service && make migrate
 
 | Command (in this repository) | What it runs |
 |---|---|
-| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation |
+| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation; Activity Service end to end (demo connection → worker sync → activities, events consumed from Kafka and validated against the envelope schema, manual entries, user isolation, internal trigger blocked at Kong but working inside the network with the service token) |
 | `make test-auth` | Unit tests of the shared `runcloud_auth` package (validation, key rotation, IdP outage) |
 | `make check-auth` / `make sync-auth` | Check / update the vendored `runcloud_auth` copy in each service |
 | `make test-contracts` | Unit tests of the shared contracts and auth packages |
@@ -169,7 +190,8 @@ cd ../runcloud-user-service && make migrate
 
 Per repository: `make test` (services, unit tests; database tests when `TEST_DATABASE_URL` is set)
 and `npm test` (frontend, MSAL mocked). No automated test needs Garmin, an LLM API, Azure or a
-Microsoft account; live Entra sign-in is a manual check (setup guide, step 7).
+Microsoft account; live Entra sign-in is a manual check (setup guide, step 7). The live Garmin
+test is opt-in with your own key ([Garmin setup](docs/integrations/garmin-setup.md#4-testing)).
 
 ## 9. Troubleshooting
 
@@ -184,6 +206,9 @@ Microsoft account; live Entra sign-in is a manual check (setup guide, step 7).
 | Frontend shows *Unreachable* | Is Kong up (`make ps`)? Is the page opened on an origin allowed by CORS (localhost:3000 / 5173)? |
 | Changed `kong/kong.yml` has no effect | `make gateway-reload` (Kong reads the file only at start/reload) |
 | Sign-in/API errors with Entra (`AADSTS…`, 401, 403, 503) | See the troubleshooting table in the [Entra setup guide](docs/authentication/entra-external-id-setup.md#troubleshooting) |
+| Sync stays *Queued* | Is `activity-worker` healthy (`make ps`)? `make logs S=activity-worker` |
+| Garmin: *Reconnection required* | The Personal API key expired or was deleted: create a new one in Garmin Connect and connect again |
+| `ACTIVITY_CREDENTIALS_ENCRYPTION_KEYS` / `INTERNAL_SERVICE_TOKEN` missing | Older `.env`: copy these lines from `.env.example` (or generate your own values, see the comments there) |
 | Kafka unhealthy after an unclean shutdown | `docker compose restart kafka`; if it persists, `make reset` (deletes local data) |
 
 More detail: [local development guide](docs/development/local-setup.md).
@@ -193,6 +218,9 @@ More detail: [local development guide](docs/development/local-setup.md).
 - [Architecture overview](docs/architecture/overview.md): components, data ownership, implemented vs planned
 - [Local development guide](docs/development/local-setup.md): configuration, databases, Kafka, testing
 - [API gateway conventions](docs/api/gateway.md): routing, health and error formats, CORS
+- [Activity Service architecture](docs/architecture/activity-service.md): sync jobs, outbox, normalization, security
+- [Activity Service API](docs/api/activity-service.md) · [Activity events](docs/events/activity-events.md)
+- [Garmin API research](docs/integrations/garmin-api-research.md) · [Garmin setup and testing](docs/integrations/garmin-setup.md)
 - [Contracts package](contracts/README.md): event envelope and topic names
 - [Authentication design](docs/authentication/overview.md): token validation, authorization, test identity provider
 - [Entra External ID setup](docs/authentication/entra-external-id-setup.md): manual tenant and app registration steps

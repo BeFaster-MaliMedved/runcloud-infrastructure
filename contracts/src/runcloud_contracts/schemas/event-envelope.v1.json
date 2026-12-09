@@ -32,6 +32,7 @@
     "correlation_id": { "type": "string", "minLength": 1, "maxLength": 128 },
     "causation_id": { "type": ["string", "null"], "format": "uuid" },
     "user_id": { "type": ["string", "null"], "maxLength": 128 },
+    "aggregate_id": { "type": ["string", "null"], "maxLength": 128 },
     "payload": { "type": "object" }
   }
 }

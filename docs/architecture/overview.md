@@ -1,6 +1,6 @@
 # Architecture overview
 
-Status legend: **✅ implemented** (Milestones 1–2) · **🕓 planned** (later milestone, number in brackets).
+Status legend: **✅ implemented** (Milestones 1–3) · **🕓 planned** (later milestone, number in brackets).
 
 ## Component diagram
 
@@ -29,12 +29,13 @@ flowchart LR
         end
 
         kafka{{"Kafka 4.3 KRaft ✅<br/>runcloud.activities · .training-plans<br/>.workouts · .sync"}}
+        aw["activity-worker ✅<br/>sync jobs · outbox publisher"]
         worker["training worker 🕓 [4]"]
     end
 
-    subgraph external["External integrations 🕓"]
-        entra["Microsoft Entra External ID [2]"]
-        garmin["Garmin Connect API [3]"]
+    subgraph external["External integrations"]
+        entra["Microsoft Entra External ID ✅ code [2]"]
+        garmin["Garmin Connect Personal API ✅ adapter [3]"]
         groq["Groq LLM API [4,5]"]
         func["Azure Functions daily sync [8]"]
     end
@@ -44,22 +45,23 @@ flowchart LR
     kong --> us & as & ts & cs & ps
     us --> udb
     as --> adb
+    aw --> adb
     ts --> tdb
     cs --> cdb
     ps --> pdb
-    as -. events 🕓 .-> kafka
+    aw -->|activity.* events| kafka
     ts -. events 🕓 .-> kafka
     kafka -. consume 🕓 .-> ts & ps
     ps -. gRPC 🕓 [6] .-> as
-    browser -. OIDC PKCE 🕓 .-> entra
-    as -. adapter 🕓 .-> garmin
+    browser -->|OIDC PKCE| entra
+    aw -->|Personal API| garmin
     ts -. plan generation 🕓 .-> groq
     cs -. proposals 🕓 .-> groq
     func -. trigger sync 🕓 .-> as
     ts --- worker
 ```
 
-## What exists after Milestone 2
+## What exists after Milestone 3
 
 | Component | State | Notes |
 |---|---|---|
@@ -72,8 +74,9 @@ flowchart LR
 | Contracts | ✅ | `runcloud-contracts`: event envelope (Pydantic + JSON Schema), topic names, header names |
 | Authentication (Entra External ID) | ✅ code · ⚠️ tenant manual | Every service validates access tokens with `runcloud_auth` and has `GET /v1/auth/whoami`; the tenant/app registrations are a manual step ([setup](../authentication/entra-external-id-setup.md), [design](../authentication/overview.md)) |
 | User Service | ✅ | `user_db`: users (`tid`+`oid` identity), runner preferences, unavailability periods; `/v1/me`, `/v1/me/preferences`, `/v1/me/unavailability`; idempotent concurrent-safe provisioning |
-| Business events, outbox, idempotent consumers | 🕓 M3–M6 | Topics exist; no business events yet |
-| gRPC (progress → activity), GraphQL (progress) | 🕓 M6 | |
+| Activity Service | ✅ · ⚠️ live Garmin unverified | `activity_db`: Garmin/demo connection (encrypted credentials), durable sync jobs, normalized running activities with deduplication, transactional outbox; worker container; manual entries; `activity.*` events on Kafka ([architecture](activity-service.md), [API](../api/activity-service.md), [events](../events/activity-events.md), [Garmin](../integrations/garmin-api-research.md)) |
+| Business events, outbox | ✅ M3 (activity) · 🕓 M4–M6 (others) | Outbox + at-least-once publishing in the Activity Service; consumers come with training/progress |
+| gRPC (progress → activity), GraphQL (progress) | 🕓 M6 | Activity gRPC **contract** defined in M3 (`contracts/proto/runcloud/activity/v1`) |
 | Training worker, LLM integration | 🕓 M4–M5 | |
 | AKS, Helm, Terraform, ACR, CD | 🕓 M8 | |
 | Prometheus, Grafana, Loki | 🕓 M9 | |
@@ -105,7 +108,8 @@ Rules enforced from the start:
 |---|---|---|
 | REST via Kong | Frontend → services | ✅ routing; endpoints from M2 |
 | REST (internal) | Synchronous service-to-service calls (e.g. training → user for availability) | M4–M5 |
-| Kafka | Domain events with the common envelope, transactional outbox, idempotent consumers | M3–M6 |
+| Kafka | Domain events with the common envelope, transactional outbox, idempotent consumers | ✅ M3 producer (activity) · M4–M6 consumers |
+| Internal trigger | Scheduler → `POST /internal/v1/sync/scheduled` (shared token, blocked at Kong) | ✅ M3 (`make trigger-sync`); Azure Function in M8 |
 | gRPC | Progress Service → Activity Service (normalized activities) | M6 |
 | GraphQL | Frontend → Progress Service statistics | M6 |
 

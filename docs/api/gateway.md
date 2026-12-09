@@ -124,4 +124,9 @@ with several replicas (a Redis policy would be needed then).
 Service-to-service endpoints live under `/internal/*` in a service. Kong answers `404` for
 `/api/<area>/internal/**` on every prefix: a dedicated route with the `request-termination`
 plugin wins over the `/api/<area>` routes because the longest path matches first. Internal
-endpoints are reachable only inside the private network.
+endpoints are reachable only inside the private network, and additionally require the shared
+`X-Internal-Token` (`INTERNAL_SERVICE_TOKEN`).
+
+| Internal endpoint | Purpose |
+|---|---|
+| `POST activity-service:8000/internal/v1/sync/scheduled` | Queue scheduled Garmin/demo syncs (`make trigger-sync` locally; Azure Function timer in M8) |

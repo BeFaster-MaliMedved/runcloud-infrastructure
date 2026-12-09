@@ -1,0 +1,79 @@
+// RunCloud Activity Service – internal gRPC contract (service-to-service only).
+//
+// Status: CONTRACT ONLY (Milestone 3). The server is implemented in a later milestone, when the
+// Progress Service needs bulk access to normalized activities (decision: progress -> activity
+// over gRPC). Never exposed through Kong; callers authenticate with the shared internal service
+// token sent as gRPC metadata "x-internal-token".
+//
+// Field semantics match the REST API and the activity.* Kafka events
+// (docs/api/activity-service.md, docs/events/activity-events.md):
+// distances in metres, durations in seconds, pace in seconds per km, heart rate in bpm.
+// Optional metrics use `optional` so "missing" is distinguishable from 0.
+
+syntax = "proto3";
+
+package runcloud.activity.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+
+service ActivityService {
+  // Normalized running activities of one user whose local date is within [from_date, to_date].
+  rpc ListActivities(ListActivitiesRequest) returns (ListActivitiesResponse);
+
+  // One activity of one user. NOT_FOUND if it does not exist or belongs to another user.
+  rpc GetActivity(GetActivityRequest) returns (Activity);
+}
+
+enum ActivitySource {
+  ACTIVITY_SOURCE_UNSPECIFIED = 0;
+  ACTIVITY_SOURCE_GARMIN = 1;
+  ACTIVITY_SOURCE_MANUAL = 2;
+  ACTIVITY_SOURCE_DEMO = 3;
+}
+
+// ISO calendar date in the athlete's local time zone.
+message LocalDate {
+  int32 year = 1;
+  int32 month = 2;
+  int32 day = 3;
+}
+
+message ListActivitiesRequest {
+  // "<tenant id>:<object id>" from the verified access token (the RunCloud user key).
+  string user_key = 1;
+  LocalDate from_date = 2;
+  LocalDate to_date = 3;  // inclusive; at most 3 years after from_date
+  int32 page_size = 4;    // 1..500, default 100
+  string page_token = 5;  // from a previous response; empty for the first page
+}
+
+message ListActivitiesResponse {
+  repeated Activity activities = 1;  // ordered by start_time ascending
+  string next_page_token = 2;        // empty when there are no more pages
+}
+
+message GetActivityRequest {
+  string user_key = 1;
+  string activity_id = 2;  // UUID
+}
+
+message Activity {
+  string activity_id = 1;  // UUID, stable
+  ActivitySource source = 2;
+  optional string external_id = 3;  // provider activity ID; absent for manual activities
+  string activity_type = 4;         // e.g. running, trail_running, treadmill_running
+  google.protobuf.Timestamp start_time = 5;  // UTC instant
+  LocalDate local_date = 6;
+  int32 utc_offset_minutes = 7;
+  double distance_m = 8;
+  optional double moving_duration_s = 9;
+  double elapsed_duration_s = 10;
+  optional double average_pace_s_per_km = 11;
+  optional int32 average_heart_rate = 12;
+  optional int32 max_heart_rate = 13;
+  optional double elevation_gain_m = 14;
+  optional double calories = 15;
+  google.protobuf.Timestamp updated_at = 16;
+}

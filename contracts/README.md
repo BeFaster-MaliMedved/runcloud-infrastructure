@@ -4,10 +4,11 @@ Shared **messaging contracts** for RunCloud services:
 
 | Module | Contents |
 |---|---|
-| `envelope.py` | `EventEnvelope`: event ID, event type, payload schema version, UTC timestamp, producer, correlation ID, causation ID, user ID, payload |
+| `envelope.py` | `EventEnvelope`: event ID, event type, payload schema version, UTC timestamp, producer, correlation ID, causation ID, user ID, aggregate ID (optional, added in M3), payload |
 | `schemas/event-envelope.v1.json` | The same envelope as a language-neutral JSON Schema (draft 2020-12) |
 | `topics.py` | Kafka topic names (`runcloud.activities`, `runcloud.training-plans`, `runcloud.workouts`, `runcloud.sync`) |
 | `headers.py` | Shared HTTP header names (`X-Request-ID`) |
+| `../proto/runcloud/activity/v1/activity_service.proto` | gRPC contract Progress → Activity Service (contract only; server in a later milestone) |
 
 **Not here, by design:** database models or repositories. Each service owns its persistence.
 
@@ -44,3 +45,11 @@ producer.produce(Topic.ACTIVITIES, key=user_id, value=event.to_json_bytes())
 ```bash
 uv run pytest contracts/tests     # from the runcloud-infrastructure root
 ```
+
+## Event catalogues
+
+- [Activity events](../docs/events/activity-events.md) (`runcloud.activities`, Milestone 3)
+
+`aggregate_id` was added to envelope v1 as an **optional** field (backwards compatible: old
+messages without it still validate). It identifies the entity the event is about (e.g. the
+activity ID).

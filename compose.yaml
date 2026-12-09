@@ -161,10 +161,37 @@ services:
     <<: *python-service
     build: ${RUNCLOUD_WORKSPACE:-..}/runcloud-activity-service
     image: runcloud/activity-service:local
-    environment:
+    environment: &activity-env
       <<: *python-service-env
       UVICORN_ROOT_PATH: /api/activities
       DATABASE_URL: postgresql+psycopg://activity_app:${ACTIVITY_DB_PASSWORD:?Set ACTIVITY_DB_PASSWORD in .env}@postgres:5432/activity_db
+      # Fernet key(s) encrypting stored Garmin credentials; first encrypts, all decrypt.
+      CREDENTIALS_ENCRYPTION_KEYS: ${ACTIVITY_CREDENTIALS_ENCRYPTION_KEYS:?Set ACTIVITY_CREDENTIALS_ENCRYPTION_KEYS in .env}
+      # Shared secret for /internal endpoints (never routed by Kong).
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ACTIVITY_PROVIDERS: ${ACTIVITY_PROVIDERS:-garmin_personal,demo}
+
+  activity-worker:
+    # Same image as activity-service: runs synchronization jobs and publishes the outbox to
+    # Kafka. No ports. Migrations are applied by activity-service, so it starts after it.
+    image: runcloud/activity-service:local
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    environment:
+      <<: *activity-env
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      activity-service:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
 
   training-service:
     <<: *python-service

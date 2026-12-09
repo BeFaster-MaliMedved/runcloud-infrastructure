@@ -112,6 +112,18 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-producer.sh \
 
 **Not highly available:** one broker, replication factor 1. Local development only.
 
+Producers: the `activity-worker` publishes `activity.*` events to `runcloud.activities` from the
+Activity Service's transactional outbox ([formats](../events/activity-events.md)). If Kafka is
+down, events wait in `outbox_events` and are published once it is back.
+
+## Activity worker
+
+`activity-worker` runs the Activity Service image with `python -m app.worker`: it executes Garmin
+or demo synchronization jobs and publishes the outbox. It has no ports; its health check reads a
+heartbeat file. `make trigger-sync` queues scheduled syncs (as the Azure timer will in M8). Its
+secrets come from `.env`: `ACTIVITY_CREDENTIALS_ENCRYPTION_KEYS` and `INTERNAL_SERVICE_TOKEN`
+(development placeholders in `.env.example`).
+
 ## Running a service outside Docker
 
 ```bash
