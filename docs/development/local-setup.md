@@ -136,6 +136,12 @@ make install && make run                     # http://localhost:8101/docs
 CI: every repository has its own workflow. This repository's workflow additionally checks out
 all seven repositories, starts the stack and runs the integration tests.
 
+## Development sign-in (no Entra tenant)
+
+`make up-devauth` starts the stack with a development sign-in page (any username, no password)
+backed by the test identity provider; `make up` switches back. Details and safeguards:
+[authentication design](../authentication/overview.md#development-sign-in-mode).
+
 ## Shared auth package (`runcloud_auth`)
 
 The token validation code lives once, in `auth/` here, and is **vendored** into each service as

@@ -71,6 +71,28 @@ Safeguards that keep the test keys out of normal operation:
   provider does not have.
 - `make test-integration` restores the normal configuration after the run.
 
+## Development sign-in mode
+
+Lets you use the app in a browser before the Entra tenant exists (`make up-devauth`):
+
+- `compose.test.yaml` + `compose.devauth.yaml`: the test identity provider is published on
+  `127.0.0.1:8099` (loopback only), the services run with `APP_ENV=test` and trust it, and the
+  frontend is built with `VITE_DEV_AUTH_URL=http://localhost:8099`.
+- The frontend's `DevAuthProvider` (same `AuthContext` as MSAL) shows a `/dev-sign-in` form;
+  `POST /token {"username": …}` returns a signed token whose `oid` is derived from the username,
+  so the same username always maps to the same profile. A red banner is always shown.
+- Safeguards:
+  - the frontend accepts only an `http://localhost`/`127.0.0.1` URL, and only when the page itself
+    is opened on localhost;
+  - the mode is ignored when `VITE_ENTRA_*` is set;
+  - the test identity provider allows CORS only from local origins;
+  - services outside `APP_ENV=test` refuse non-HTTPS metadata, so they never trust it.
+- `make up` returns to the normal configuration and removes the test identity provider
+  container (`--remove-orphans`).
+
+Anyone who can reach the test identity provider can sign in as anyone: never expose it or deploy
+these overlays.
+
 ## Known limits
 
 - Rate limiting counts per Kong node, in memory. With several gateway replicas a shared

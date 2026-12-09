@@ -50,6 +50,7 @@ runcloud-infrastructure/
 ├── compose.yaml            # full local stack
 ├── compose.dev.yaml        # optional: host ports for debugging (127.0.0.1 only)
 ├── compose.test.yaml       # integration tests: test-only identity provider + test runner
+├── compose.devauth.yaml    # development sign-in in the browser (on top of compose.test.yaml)
 ├── .env.example            # all local settings (development placeholders)
 ├── Makefile                # developer commands (make help)
 ├── kong/kong.yml           # gateway routes, CORS, request IDs, rate/size limits, internal-route block
@@ -98,6 +99,17 @@ Sign-in works only once the Entra External ID tenant is set up and its public id
 [docs/authentication/entra-external-id-setup.md](docs/authentication/entra-external-id-setup.md).
 Until then the stack still starts: the frontend shows *sign-in not configured* and authenticated
 API calls answer `503`.
+
+**Without a tenant**, use development sign-in to try the app in the browser:
+
+```bash
+make up-devauth     # test identity provider + services in APP_ENV=test + dev sign-in page
+make up             # back to the normal (Entra) configuration
+```
+
+*Sign in* then asks only for a username. The same username always opens the same profile, and a
+red banner marks the mode. It is for local use only: see
+[authentication design](docs/authentication/overview.md#development-sign-in-mode).
 
 ## 5. Start and stop
 

@@ -2,12 +2,13 @@
 COMPOSE     := docker compose
 COMPOSE_DEV := docker compose -f compose.yaml -f compose.dev.yaml
 COMPOSE_TEST := docker compose -f compose.yaml -f compose.test.yaml
+COMPOSE_DEVAUTH := docker compose -f compose.yaml -f compose.test.yaml -f compose.devauth.yaml
 SERVICES    := user-service activity-service training-service coach-service progress-service
 DB          ?= user_db
 
 .PHONY: help env up up-dev down reset ps logs migrate migrate-status db-init psql \
         kafka-topics kafka-describe test test-contracts test-integration test-repos lint \
-        clone status sync-auth check-auth test-auth gateway-reload
+        clone status sync-auth check-auth test-auth gateway-reload up-devauth
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -16,14 +17,18 @@ help: ## Show available commands
 env: ## Create .env from .env.example (does not overwrite)
 	@test -f .env && echo ".env already exists" || (cp .env.example .env && echo "created .env")
 
-up: ## Build and start the full stack in the background
-	$(COMPOSE) up --build -d
+up: ## Build and start the full stack in the background (Entra mode)
+	$(COMPOSE) up --build -d --remove-orphans
 
 up-dev: ## Like `up`, plus host ports for services, PostgreSQL and Kafka (127.0.0.1 only)
 	$(COMPOSE_DEV) up --build -d
 
-down: ## Stop the stack (keeps data volumes)
-	$(COMPOSE) down
+up-devauth: ## Like `up`, but with DEVELOPMENT sign-in (test identity provider, no Entra tenant)
+	$(COMPOSE_DEVAUTH) up --build -d --wait
+	@echo "Development sign-in: http://localhost:3000 (local use only; 'make up' restores Entra mode)"
+
+down: ## Stop the stack (keeps data volumes; also stops the test identity provider)
+	$(COMPOSE_DEVAUTH) --profile test down
 
 reset: ## Stop the stack and DELETE all local data (PostgreSQL + Kafka volumes)
 	$(COMPOSE) --profile test down -v --remove-orphans

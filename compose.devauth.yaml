@@ -1,0 +1,18 @@
+# DEVELOPMENT sign-in mode (no Microsoft Entra tenant needed):
+#   make up-devauth
+#   = docker compose -f compose.yaml -f compose.test.yaml -f compose.devauth.yaml up --build -d
+#
+# On top of compose.test.yaml (TEST-ONLY identity provider, services in APP_ENV=test) this
+# publishes the test identity provider on 127.0.0.1:8099 and builds the frontend with a
+# development sign-in page that obtains tokens from it. Anyone who can reach it can sign in as
+# any user: local use only. `make up` returns to the normal (Entra) configuration.
+
+services:
+  test-idp:
+    ports:
+      - "127.0.0.1:8099:8080"
+
+  frontend:
+    build:
+      args:
+        VITE_DEV_AUTH_URL: http://localhost:8099

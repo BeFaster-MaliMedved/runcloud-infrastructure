@@ -63,3 +63,25 @@ def test_app_only_token_is_rejected(gateway: httpx.Client, issue_token) -> None:
     token = issue_token(claims={"idtyp": "app"})
 
     assert gateway.get("/api/users/v1/me", headers=bearer(token)).status_code == 401
+
+
+def test_dev_sign_in_usernames_map_to_stable_identities(test_idp_url: str, gateway: httpx.Client) -> None:
+    def sign_in(username: str) -> dict:
+        return httpx.post(f"{test_idp_url}/token", json={"username": username}, timeout=10).json()
+
+    first, again, other = sign_in("Ana"), sign_in("ana "), sign_in("marko")
+
+    assert first["object_id"] == again["object_id"] != other["object_id"]
+    profile_ids = {
+        gateway.get("/api/users/v1/me", headers=bearer(t["access_token"])).json()["id"]
+        for t in (first, again)
+    }
+    assert len(profile_ids) == 1
+
+
+def test_test_idp_allows_only_local_browser_origins(test_idp_url: str) -> None:
+    local = httpx.options(f"{test_idp_url}/token", headers={"Origin": "http://localhost:3000"})
+    remote = httpx.options(f"{test_idp_url}/token", headers={"Origin": "https://evil.example"})
+
+    assert local.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
+    assert "Access-Control-Allow-Origin" not in remote.headers

@@ -204,6 +204,8 @@ services:
         VITE_ENTRA_CLIENT_ID: ${ENTRA_SPA_CLIENT_ID:-}
         VITE_ENTRA_AUTHORITY: ${ENTRA_AUTHORITY:-}
         VITE_ENTRA_API_SCOPE: ${ENTRA_API_SCOPE:-}
+        # Development sign-in mode; set only by compose.devauth.yaml.
+        VITE_DEV_AUTH_URL: ""
     image: runcloud/frontend:local
     restart: unless-stopped
     ports:
