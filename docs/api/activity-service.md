@@ -100,13 +100,14 @@ sync).
 ```json
 { "id": "9b2e…", "provider": "demo", "sync_type": "manual", "status": "completed",
   "range_start": "2026-12-06", "range_end": "2026-12-10",
-  "fetched_count": 5, "imported_count": 1, "updated_count": 0, "skipped_count": 4,
+  "fetched_count": 5, "imported_count": 1, "updated_count": 0, "skipped_count": 4, "deleted_count": 0,
   "error_summary": null, "retry_count": 0, "next_attempt_at": "…",
   "started_at": "…", "finished_at": "…", "created_at": "…" }
 ```
 
 `status`: `queued` → `running` → `completed` | `failed`, with `retry_pending` between retries.
 `skipped_count` includes unchanged duplicates and filtered or invalid activities.
+`deleted_count`: imported activities removed because the source no longer returns them.
 
 ## Internal (not routed by Kong)
 

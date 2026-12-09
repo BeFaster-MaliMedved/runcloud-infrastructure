@@ -101,7 +101,8 @@ of the activity.
 | **Rate limits.** No limits and no 429 responses are documented | 429 is handled defensively anyway: `Retry-After` honoured, bounded exponential backoff, then the job is retried later |
 | Webhooks or push for the Personal API | Not available (push exists only for business tiers): RunCloud polls (manual and scheduled syncs) |
 | A key-revocation endpoint | None: "disconnect" deletes RunCloud's stored key; the user deletes the key in Garmin Connect to revoke it |
-| Maximum `limit` per page | Not stated (default 99): RunCloud requests 100 and stops when a page is shorter |
+| Maximum `limit` per page | Not stated (default 99): RunCloud requests 100 and stops when a page is shorter (more than 50 pages for one range is treated as an error, so a partial result never looks complete) |
+| A "deleted activities" feed | None: after a complete fetch of a range, stored activities missing from it are treated as deleted (unless the answer was completely empty) |
 | Garmin account ID for the key | Not exposed by the endpoints used: `external_account_id` stays empty |
 
 ## Verification status

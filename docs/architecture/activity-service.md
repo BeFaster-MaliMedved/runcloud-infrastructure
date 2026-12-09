@@ -49,10 +49,11 @@ erDiagram
         string status "queued | running | retry_pending | completed | failed"
         date range_start
         date range_end
-        int fetched_imported_updated_skipped
+        int fetched_imported_updated_skipped_deleted
         int retry_count
         timestamptz next_attempt_at
         timestamptz locked_until "lease"
+        uuid lease_token "new per claim"
         string correlation_id
     }
     running_activities {
@@ -71,6 +72,7 @@ erDiagram
     }
     outbox_events {
         uuid id PK "= event_id"
+        bigint sequence "publish order"
         string event_type
         string aggregate_id
         string user_key
@@ -81,7 +83,7 @@ erDiagram
     }
 ```
 
-Key constraints (all enforced by PostgreSQL, migration `0002`):
+Key constraints (all enforced by PostgreSQL, migrations `0002`, `0003`):
 
 - `garmin_connections.user_key` is **unique**: one data source per user.
 - `running_activities`: unique `(user_key, source, external_id) WHERE external_id IS NOT NULL`.
@@ -117,14 +119,26 @@ stateDiagram-v2
 3. **Fetch.** The provider pages through the range. The Garmin adapter retries timeouts, 5xx
    and 429 itself (bounded, `Retry-After` honoured) before reporting a transient error.
 4. **Store.** Per batch of 50, in one transaction: normalize, upsert, write outbox events, update
-   the job's counts, and extend the lease (heartbeat).
-5. **Finish.** `completed` + `activity.sync.completed`, or `failed` + `activity.sync.failed`.
+   the job's counts, and extend the lease. During slow fetches the lease is also renewed every
+   `SYNC_LEASE_SECONDS / 3`.
+5. **Reconcile deletions.** Only after a *complete* fetch (every page; the Garmin adapter fails
+   rather than return a truncated result): stored activities of that source whose local date is
+   in the range but which the source no longer returned are deleted, with `activity.deleted`
+   (`reason: removed_at_source`). This covers runs deleted in Garmin and runs changed to another
+   sport. Guard: if the source returned nothing at all, nothing is deleted. Manual activities and
+   other sources are never touched.
+6. **Finish.** `completed` + `activity.sync.completed`, or `failed` + `activity.sync.failed`.
    Invalid credentials set the connection to `reauthorization_required`; later syncs are refused
    (409) until the user reconnects.
 
-**Crash safety.** Jobs are rows in PostgreSQL, so a restart loses nothing. A worker that dies
-leaves its job `running` with a `locked_until` in the past; the next worker iteration moves it to
-`retry_pending`. Because the upsert is idempotent, re-running a partly finished job is harmless.
+**Crash safety and ownership.** Jobs are rows in PostgreSQL, so a restart loses nothing. Each
+claim gives the job a new `lease_token`. **Every write transaction of a running job first locks
+the job row and checks that the token is still its own and the status still `running`** (and
+extends the lease). A worker that dies leaves its job `running` with an expired `locked_until`;
+recovery clears the token and moves the job to `retry_pending`. If the "dead" worker was only
+slow, its next write finds a foreign or no token and stops without writing (`lost`). The same
+check stops a running sync when the user disconnects. Because the upsert is idempotent,
+re-running a partly finished job is harmless.
 
 ## Normalization and deduplication
 
@@ -150,7 +164,10 @@ Events are written to `outbox_events` **in the same transaction** as the change,
 exists exactly when the change committed. The worker publishes pending rows to Kafka
 (`acks=all`, idempotent producer, key = `user_key` so one user's events share a partition) and marks
 them `published` only after the broker acknowledges. Failures are retried with backoff. Delivery
-is **at least once**: consumers deduplicate on `event_id`. Formats:
+is **at least once**: consumers deduplicate on `event_id`. Rows are published in insertion order
+(`sequence`). While one of a user's events waits for a retry, that user's later events are held
+back, and a PostgreSQL advisory lock allows only one publisher at a time (safe with several worker
+replicas). Formats:
 [activity events](../events/activity-events.md).
 
 ## Security
@@ -173,7 +190,7 @@ is **at least once**: consumers deduplicate on `event_id`. Formats:
 - Polling only: the Personal API has no webhooks. Scheduled syncs are triggered externally
   (`make trigger-sync` locally; an Azure Function timer in Milestone 8).
 - No GPS tracks, laps or FIT files.
-- Activities deleted in Garmin are not detected (the search API returns only existing ones);
-  `activity.deleted` is emitted for manual deletions.
+- Deletions are detected only inside the ranges that are synchronized (initial window, then
+  last success minus the overlap): a run deleted in Garmin months later is not noticed.
 - The gRPC contract (`contracts/proto/runcloud/activity/v1`) is defined, but the server comes in a
   later milestone.

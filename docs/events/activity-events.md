@@ -81,9 +81,14 @@ changed in Garmin (only if some normalized field differs) or a manual activity w
 
 ```json
 "payload": { "activity_id": "4c1f2c1e-…", "source": "manual" }
+"payload": { "activity_id": "4c1f2c1e-…", "source": "garmin", "external_id": "12345678901",
+             "reason": "removed_at_source" }
 ```
 
-Emitted when a manual activity is deleted. Deletions in Garmin are not detected in Milestone 3.
+Emitted when a manual activity is deleted, or when a synchronization finds that the source no
+longer returns an imported activity in the synchronized range (deleted in Garmin, or no longer a
+run). `external_id` and `reason` are present only for the second case (additive fields,
+`schema_version` 1).
 
 ### `activity.sync.completed` (v1)
 
@@ -92,7 +97,7 @@ Emitted when a manual activity is deleted. Deletions in Garmin are not detected 
 "payload": {
   "job_id": "9b2e…", "provider": "garmin_personal", "sync_type": "scheduled",
   "range_start": "2026-12-06", "range_end": "2026-12-10",
-  "fetched": 5, "imported": 1, "updated": 0, "skipped": 4
+  "fetched": 5, "imported": 1, "updated": 0, "skipped": 4, "deleted": 0
 }
 ```
 
@@ -118,10 +123,12 @@ Retries in between are not published; only the final outcome is.
 - **Atomic with the data:** an event is written in the same transaction as the change.
 - **At least once:** the worker marks an event published only after `acks=all` from Kafka. A
   crash between the ack and the commit re-sends it, so consumers must be idempotent (`event_id`).
-- **Ordered per user in normal operation:** one partition per user and the outbox is published
-  in creation order. If one publish fails and is retried, later events of that user may arrive
-  before it, so consumers must not rely on strict order (use `occurred_at` and the payload,
-  e.g. apply `activity.updated` only if newer). No ordering across users.
+- **Ordered per user:** one partition per user; the outbox is published in insertion order by a
+  single publisher at a time; while an event of a user waits for a retry, that user's later events
+  are held back. The only remaining gap is a failure *inside* one batch, where Kafka's idempotent
+  producer keeps per-partition order (the publisher logs if a later event was delivered after an
+  earlier one failed). Redelivery after a crash can repeat events: deduplicate on `event_id`.
+  No ordering across users.
 - Publish failures are retried with exponential backoff (up to 5 min apart); rows stay `pending`
   in `outbox_events` meanwhile.
 
