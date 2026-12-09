@@ -1,6 +1,6 @@
 # Architecture overview
 
-Status legend: **✅ implemented** (Milestone 1) · **🕓 planned** (later milestone, number in brackets).
+Status legend: **✅ implemented** (Milestones 1–2) · **🕓 planned** (later milestone, number in brackets).
 
 ## Component diagram
 
@@ -59,18 +59,19 @@ flowchart LR
     ts --- worker
 ```
 
-## What exists after Milestone 1
+## What exists after Milestone 2
 
 | Component | State | Notes |
 |---|---|---|
-| Frontend | ✅ | Landing page, layout, navigation placeholder, live connectivity panel calling all five services through Kong |
-| Kong | ✅ | Five prefix routes (`/api/users`, `/api/activities`, `/api/training`, `/api/coach`, `/api/progress`), CORS for local origins, `X-Request-ID` correlation, timeouts; Admin API bound to container loopback |
+| Frontend | ✅ | Landing page with live connectivity panel; MSAL sign-up/sign-in/sign-out (redirect, PKCE); protected routes; onboarding; settings (profile, preferences); availability with date pickers; app shell with placeholders for later areas |
+| Kong | ✅ | Five prefix routes (`/api/users`, `/api/activities`, `/api/training`, `/api/coach`, `/api/progress`), CORS for local origins, `X-Request-ID` correlation, timeouts, 600 req/min per IP, 1 MB body limit, `/api/*/internal` blocked (404); Admin API bound to container loopback; forwards bearer tokens (does not validate them) |
 | Five FastAPI services | ✅ | `/`, `/health/live`, `/health/ready` (PostgreSQL check), `/docs`; config validation at startup; consistent JSON errors; request ID propagation; independent Dockerfile, tests, CI |
 | PostgreSQL | ✅ | One server, five databases, five least-privilege roles; cross-database connections denied |
 | Alembic | ✅ | Per service; initial migration `0001` creates `schema_info` in the service's own database |
 | Kafka | ✅ | Single KRaft broker, four RunCloud topics (3 partitions, RF 1), auto-creation disabled |
 | Contracts | ✅ | `runcloud-contracts`: event envelope (Pydantic + JSON Schema), topic names, header names |
-| Authentication (Entra External ID) | 🕓 M2 | Kong currently passes requests without authentication |
+| Authentication (Entra External ID) | ✅ code · ⚠️ tenant manual | Every service validates access tokens with `runcloud_auth` and has `GET /v1/auth/whoami`; the tenant/app registrations are a manual step ([setup](../authentication/entra-external-id-setup.md), [design](../authentication/overview.md)) |
+| User Service | ✅ | `user_db`: users (`tid`+`oid` identity), runner preferences, unavailability periods; `/v1/me`, `/v1/me/preferences`, `/v1/me/unavailability`; idempotent concurrent-safe provisioning |
 | Business events, outbox, idempotent consumers | 🕓 M3–M6 | Topics exist; no business events yet |
 | gRPC (progress → activity), GraphQL (progress) | 🕓 M6 | |
 | Training worker, LLM integration | 🕓 M4–M5 | |

@@ -8,9 +8,12 @@ changes for the runner to approve. It is a Cloud Computing course project (Group
 local Docker Compose stack, Kong gateway configuration, PostgreSQL and Kafka setup, the shared
 contracts package, cross-service integration tests and project documentation.
 
-> **Status: Milestone 1 – foundation.** All components start locally, are wired together and
-> tested. No business features yet. See [architecture overview](docs/architecture/overview.md)
-> for what is implemented versus planned.
+> **Status: Milestone 2 – authentication and user profiles.** Sign-up and sign-in with Microsoft
+> Entra External ID, token validation in every service, Kong hardening (rate and size limits,
+> blocked internal routes) and the User Service (profile, preferences, availability). Live
+> sign-in needs a one-time manual tenant setup: see
+> [Entra External ID setup](docs/authentication/entra-external-id-setup.md). Implemented versus
+> planned: [architecture overview](docs/architecture/overview.md).
 
 ## 1. Technology stack
 
@@ -21,8 +24,9 @@ contracts package, cross-service integration tests and project documentation.
 | Data | PostgreSQL 17 (one server, five isolated databases) |
 | Messaging | Apache Kafka 4.3 (KRaft mode, single broker) |
 | Gateway | Kong 3.9 (DB-less, declarative) |
+| Identity | Microsoft Entra External ID (MSAL React, PKCE); JWT validation with PyJWT (`runcloud_auth`) |
 | Tooling | Docker Compose, uv, Ruff, pytest, ESLint, Vitest, GitHub Actions |
-| Later milestones | Microsoft Entra External ID, Garmin Connect, Groq LLM API, AKS, Helm, Terraform, Prometheus/Grafana/Loki |
+| Later milestones | Garmin Connect, Groq LLM API, AKS, Helm, Terraform, Prometheus/Grafana/Loki |
 
 ## 2. Repository structure
 
@@ -45,15 +49,18 @@ This repository:
 runcloud-infrastructure/
 ├── compose.yaml            # full local stack
 ├── compose.dev.yaml        # optional: host ports for debugging (127.0.0.1 only)
+├── compose.test.yaml       # integration tests: test-only identity provider + test runner
 ├── .env.example            # all local settings (development placeholders)
 ├── Makefile                # developer commands (make help)
-├── kong/kong.yml           # gateway routes, CORS, request IDs
+├── kong/kong.yml           # gateway routes, CORS, request IDs, rate/size limits, internal-route block
 ├── postgres/init/          # creates the five databases and roles
 ├── kafka/                  # topic list and creation script
 ├── contracts/              # runcloud-contracts package: event envelope, topics, headers
-├── tests/integration/      # cross-service tests (databases, gateway, Kafka)
-├── scripts/                # clone / status / test-all helpers
-├── docs/                   # architecture, development and API docs
+├── auth/                   # runcloud-auth package: token validation (vendored into each service)
+├── tests/integration/      # cross-service tests (databases, gateway, Kafka, auth, users)
+├── tests/test_idp/         # TEST-ONLY OpenID Connect provider for the integration tests
+├── scripts/                # clone / status / test-all / sync-auth helpers
+├── docs/                   # architecture, authentication, development and API docs
 └── .github/workflows/      # CI: lint, contract tests, full-stack integration test
 ```
 
@@ -86,6 +93,12 @@ make clone          # clones the other six repositories next to this one
 make env            # cp .env.example .env  (development-only values)
 ```
 
+Sign-in works only once the Entra External ID tenant is set up and its public identifiers are in
+`.env` (`AUTH_*`, `ENTRA_*`): follow
+[docs/authentication/entra-external-id-setup.md](docs/authentication/entra-external-id-setup.md).
+Until then the stack still starts: the frontend shows *sign-in not configured* and authenticated
+API calls answer `503`.
+
 ## 5. Start and stop
 
 ```bash
@@ -113,6 +126,7 @@ services `127.0.0.1:8101–8105`): `make up-dev`.
 | Service via gateway | http://localhost:8000/api/users/ (users, activities, training, coach, progress) |
 | Health | http://localhost:8000/api/users/health/live · `/health/ready` |
 | OpenAPI docs | http://localhost:8000/api/users/docs (same pattern for every service) |
+| User API (authenticated) | http://localhost:8000/api/users/v1/me (`/preferences`, `/unavailability`) |
 
 PostgreSQL, Kafka, the services' own ports and the Kong Admin API are **not** published by default.
 Gateway conventions: [docs/api/gateway.md](docs/api/gateway.md).
@@ -133,14 +147,17 @@ cd ../runcloud-user-service && make migrate
 
 | Command (in this repository) | What it runs |
 |---|---|
-| `make test-integration` | Cross-service tests in a container on the Compose network: all five databases exist, each role can use only its own database (20 negative cross-access cases), Kong routes all five prefixes, 404s, CORS, request IDs, admin API not exposed, Kafka topics, produce/consume |
-| `make test-contracts` | Unit tests of the shared contracts package |
+| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation |
+| `make test-auth` | Unit tests of the shared `runcloud_auth` package (validation, key rotation, IdP outage) |
+| `make check-auth` / `make sync-auth` | Check / update the vendored `runcloud_auth` copy in each service |
+| `make test-contracts` | Unit tests of the shared contracts and auth packages |
 | `make lint` | Ruff on this repository |
 | `make test-repos` | Every repository built and tested **independently** (lint, tests, Docker build) |
 | `make status` | Branch/commit/changes of each of the seven repositories |
 
 Per repository: `make test` (services, unit tests; database tests when `TEST_DATABASE_URL` is set)
-and `npm test` (frontend). No test needs Garmin, an LLM API or Azure credentials.
+and `npm test` (frontend, MSAL mocked). No automated test needs Garmin, an LLM API, Azure or a
+Microsoft account; live Entra sign-in is a manual check (setup guide, step 7).
 
 ## 9. Troubleshooting
 
@@ -153,6 +170,8 @@ and `npm test` (frontend). No test needs Garmin, an LLM API or Azure credentials
 | `password authentication failed` after changing `.env` passwords | Init scripts run only on an empty volume: run `make db-init` (updates passwords) or `make reset` |
 | `build path ../runcloud-... does not exist` | Clone the sibling repositories: `make clone` (or set `RUNCLOUD_WORKSPACE`) |
 | Frontend shows *Unreachable* | Is Kong up (`make ps`)? Is the page opened on an origin allowed by CORS (localhost:3000 / 5173)? |
+| Changed `kong/kong.yml` has no effect | `make gateway-reload` (Kong reads the file only at start/reload) |
+| Sign-in/API errors with Entra (`AADSTS…`, 401, 403, 503) | See the troubleshooting table in the [Entra setup guide](docs/authentication/entra-external-id-setup.md#troubleshooting) |
 | Kafka unhealthy after an unclean shutdown | `docker compose restart kafka`; if it persists, `make reset` (deletes local data) |
 
 More detail: [local development guide](docs/development/local-setup.md).
@@ -163,6 +182,9 @@ More detail: [local development guide](docs/development/local-setup.md).
 - [Local development guide](docs/development/local-setup.md): configuration, databases, Kafka, testing
 - [API gateway conventions](docs/api/gateway.md): routing, health and error formats, CORS
 - [Contracts package](contracts/README.md): event envelope and topic names
+- [Authentication design](docs/authentication/overview.md): token validation, authorization, test identity provider
+- [Entra External ID setup](docs/authentication/entra-external-id-setup.md): manual tenant and app registration steps
+- [Auth package](auth/README.md): `runcloud_auth`, vendored into each service
 
 ## Limitations (local environment)
 

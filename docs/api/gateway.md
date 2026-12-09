@@ -72,7 +72,8 @@ their own otherwise (e.g. when called directly).
 Allowed origins: `http://localhost:3000`, `http://127.0.0.1:3000` (Compose frontend) and
 `http://localhost:5173`, `http://127.0.0.1:5173` (Vite dev server). Methods `GET, POST, PUT,
 PATCH, DELETE, OPTIONS`; headers `Accept, Authorization, Content-Type, X-Request-ID`;
-`X-Request-ID` is exposed to the browser; no cookies (`credentials: false`; bearer tokens from M2).
+`X-Request-ID` and the rate-limit headers are exposed to the browser. No cookies
+(`credentials: false`): the frontend sends `Authorization: Bearer` tokens.
 
 ## Timeouts and retries
 
@@ -96,11 +97,31 @@ Manager is disabled. Neither other containers nor the host can reach it (verifie
 integration test). Configuration changes are made in `kong/kong.yml`, then:
 
 ```bash
-docker compose restart kong
+make gateway-reload      # kong reload inside the container (or: docker compose restart kong)
 ```
 
-## Not yet
+## Authentication
 
-Authentication (Entra External ID token checks), rate limiting and request size limits are added
-in Milestones 2 and 9. Internal-only endpoints will live under `/internal/*` and are not routed
-through Kong.
+Kong **forwards** the `Authorization` header unchanged and does **not** validate tokens: JWT/OIDC
+validation against an external identity provider is a Kong Enterprise feature (the OSS `jwt`
+plugin only checks tokens from consumers registered in Kong, which does not fit Entra External ID).
+Every service therefore validates every protected request itself: see
+[authentication design](../authentication/overview.md). Public (unauthenticated) endpoints are
+`/`, `/health/*`, `/docs` and `/openapi.json`. Everything else requires a token.
+
+## Rate and size limits
+
+| Plugin | Setting | Behaviour |
+|---|---|---|
+| `rate-limiting` | 600 requests/minute per client IP, `policy: local` | `429` with `Retry-After` when exceeded; `RateLimit-Limit/Remaining/Reset` on every response |
+| `request-size-limiting` | 1 MB, also without `Content-Length` | `413` for larger bodies |
+
+`policy: local` counts in each Kong node's memory: exact for the single local node, approximate
+with several replicas (a Redis policy would be needed then).
+
+## Internal endpoints
+
+Service-to-service endpoints live under `/internal/*` in a service. Kong answers `404` for
+`/api/<area>/internal/**` on every prefix: a dedicated route with the `request-termination`
+plugin wins over the `/api/<area>` routes because the longest path matches first. Internal
+endpoints are reachable only inside the private network.

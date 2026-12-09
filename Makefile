@@ -1,12 +1,13 @@
 .DEFAULT_GOAL := help
 COMPOSE     := docker compose
 COMPOSE_DEV := docker compose -f compose.yaml -f compose.dev.yaml
+COMPOSE_TEST := docker compose -f compose.yaml -f compose.test.yaml
 SERVICES    := user-service activity-service training-service coach-service progress-service
 DB          ?= user_db
 
 .PHONY: help env up up-dev down reset ps logs migrate migrate-status db-init psql \
         kafka-topics kafka-describe test test-contracts test-integration test-repos lint \
-        clone status
+        clone status sync-auth check-auth test-auth gateway-reload
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -57,12 +58,24 @@ kafka-describe: ## Describe Kafka topics (partitions, replicas)
 lint: ## Lint the Python code in this repository
 	uv run ruff check .
 	uv run ruff format --check .
+	uv run ruff check --config auth/pyproject.toml auth
 
-test-contracts: ## Unit-test the shared contracts package
+test-contracts: ## Unit-test the shared contracts and auth packages
 	uv run pytest -v
 
-test-integration: ## Run cross-service integration tests against the running stack
-	$(COMPOSE) --profile test run --rm --build integration-tests
+test-auth: ## Unit-test only the shared auth package
+	uv run pytest -v auth/tests
+
+test-integration: ## Start the stack with the TEST identity provider, run integration tests, restore
+	$(COMPOSE_TEST) up --build -d --wait
+	@$(MAKE) --no-print-directory gateway-reload
+	$(COMPOSE_TEST) --profile test run --rm --build integration-tests; status=$$?; \
+	  echo "Restoring normal (Entra) configuration..."; \
+	  $(COMPOSE_TEST) rm -sf test-idp >/dev/null 2>&1; $(COMPOSE) up -d --wait >/dev/null 2>&1; \
+	  exit $$status
+
+gateway-reload: ## Reload kong/kong.yml into the running gateway (no restart)
+	$(COMPOSE) exec -T kong kong reload
 
 test: lint test-contracts test-integration ## Lint, contract tests and integration tests
 
@@ -75,3 +88,9 @@ clone: ## Clone any missing sibling repositories next to this one
 
 status: ## Show git status of all seven repositories
 	./scripts/repos-status.sh
+
+sync-auth: ## Copy auth/src/runcloud_auth into every service repository
+	./scripts/sync-auth.sh
+
+check-auth: ## Fail if any service's runcloud_auth copy differs from auth/src/runcloud_auth
+	./scripts/sync-auth.sh --check

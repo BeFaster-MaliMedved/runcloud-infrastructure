@@ -30,6 +30,13 @@ x-python-service-env: &python-service-env
   APP_ENV: local
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   RUN_MIGRATIONS: "true"
+  # Microsoft Entra External ID (docs/authentication/entra-external-id-setup.md). The defaults
+  # are placeholders: the stack starts, health checks pass, and authenticated requests fail
+  # with 503 until the real tenant values are set in .env.
+  AUTH_TENANT_ID: ${AUTH_TENANT_ID:-00000000-0000-0000-0000-000000000000}
+  AUTH_OIDC_METADATA_URL: ${AUTH_OIDC_METADATA_URL:-https://entra-not-configured.invalid/.well-known/openid-configuration}
+  AUTH_AUDIENCE: ${AUTH_API_CLIENT_ID:-00000000-0000-0000-0000-000000000000}
+  AUTH_REQUIRED_SCOPES: ${AUTH_REQUIRED_SCOPES:-RunCloud.Access}
 
 services:
   # ---------------------------------------------------------------- data stores
@@ -193,6 +200,10 @@ services:
       args:
         # Baked in at build time: the browser calls the gateway, never the services directly.
         VITE_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8000}
+        # Public identifiers only (no secrets): the SPA is a public client using PKCE.
+        VITE_ENTRA_CLIENT_ID: ${ENTRA_SPA_CLIENT_ID:-}
+        VITE_ENTRA_AUTHORITY: ${ENTRA_AUTHORITY:-}
+        VITE_ENTRA_API_SCOPE: ${ENTRA_API_SCOPE:-}
     image: runcloud/frontend:local
     restart: unless-stopped
     ports:
@@ -205,40 +216,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-
-  # ---------------------------------------------------------------- tests (profile)
-  integration-tests:
-    profiles: [test]
-    build:
-      context: .
-      dockerfile: tests/integration/Dockerfile
-    image: runcloud/integration-tests:local
-    depends_on:
-      kong:
-        condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
-      user-service:
-        condition: service_healthy
-      activity-service:
-        condition: service_healthy
-      training-service:
-        condition: service_healthy
-      coach-service:
-        condition: service_healthy
-      progress-service:
-        condition: service_healthy
-    environment:
-      GATEWAY_URL: http://kong:8000
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      POSTGRES_HOST: postgres
-      POSTGRES_SUPERUSER: ${POSTGRES_SUPERUSER:-postgres}
-      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
-      USER_DB_PASSWORD: ${USER_DB_PASSWORD}
-      ACTIVITY_DB_PASSWORD: ${ACTIVITY_DB_PASSWORD}
-      TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD}
-      COACH_DB_PASSWORD: ${COACH_DB_PASSWORD}
-      PROGRESS_DB_PASSWORD: ${PROGRESS_DB_PASSWORD}
 
 volumes:
   postgres-data:

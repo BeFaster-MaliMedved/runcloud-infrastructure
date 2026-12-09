@@ -1,0 +1,22 @@
+[project]
+name = "runcloud-auth"
+version = "0.1.0"
+description = "RunCloud access-token validation for Microsoft Entra External ID (shared by all services)."
+requires-python = ">=3.12"
+dependencies = [
+    "pyjwt[crypto]>=2.10,<3",
+    "httpx>=0.28,<1",
+    "fastapi>=0.115",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+# Same width as the services, which contain synchronized copies of this package.
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]

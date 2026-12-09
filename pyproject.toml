@@ -3,7 +3,7 @@ name = "runcloud-infrastructure"
 version = "0.1.0"
 description = "RunCloud local stack, gateway configuration, shared contracts and cross-service integration tests."
 requires-python = "==3.12.*"
-dependencies = ["runcloud-contracts"]
+dependencies = ["runcloud-contracts", "runcloud-auth"]
 
 [dependency-groups]
 dev = [
@@ -19,10 +19,11 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["contracts"]
+members = ["contracts", "auth"]
 
 [tool.uv.sources]
 runcloud-contracts = { workspace = true }
+runcloud-auth = { workspace = true }
 
 [tool.ruff]
 line-length = 110
@@ -33,5 +34,5 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
 # Integration tests need the running stack: run them with `make test-integration`.
-testpaths = ["contracts/tests"]
+testpaths = ["contracts/tests", "auth/tests"]
 addopts = "-ra"

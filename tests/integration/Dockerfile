@@ -1,5 +1,5 @@
-# Cross-service integration tests, run inside the Compose network:
-#   docker compose --profile test run --rm --build integration-tests
+# Cross-service integration tests and the TEST-ONLY identity provider (same image),
+# run inside the Compose network by `make test-integration` (compose.test.yaml).
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -14,6 +14,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 WORKDIR /workspace
 COPY pyproject.toml uv.lock ./
 COPY contracts ./contracts
+COPY auth ./auth
 RUN uv sync --frozen
 
 COPY kafka/topics.txt ./kafka/topics.txt

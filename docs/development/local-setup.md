@@ -11,7 +11,8 @@ details.
   setting. Compose builds each service's environment from it and gives each service **only its
   own** `DATABASE_URL`.
 - **Service level:** variables are upper-case versions of the `Settings` fields in
-  `app/core/config.py` (`DATABASE_URL`, `APP_ENV`, `LOG_LEVEL`, `DB_CONNECT_TIMEOUT_SECONDS`),
+  `app/core/config.py` (`DATABASE_URL`, `APP_ENV`, `LOG_LEVEL`, `DB_CONNECT_TIMEOUT_SECONDS`,
+  `AUTH_TENANT_ID`, `AUTH_OIDC_METADATA_URL`, `AUTH_AUDIENCE`, `AUTH_REQUIRED_SCOPES`, …),
   plus `UVICORN_ROOT_PATH` (gateway prefix, read by Uvicorn) and `RUN_MIGRATIONS` (container
   entrypoint). Each service repository has its own `.env.example` for running outside Docker.
 - **Validation at startup:** a missing or invalid value stops the service with one message
@@ -127,12 +128,24 @@ make install && make run                     # http://localhost:8101/docs
 | Service unit tests | each service: `make test` | nothing (DB outage is simulated) |
 | Service DB tests | each service: `TEST_DATABASE_URL=... make test` | a PostgreSQL database (CI uses a service container) |
 | Contracts | here: `make test-contracts` | nothing |
-| Frontend | `runcloud-frontend`: `npm test` | nothing (fetch is mocked) |
-| Cross-service integration | here: `make test-integration` | the running stack; runs **inside** the Compose network, so no ports need to be published |
+| Auth package | here: `make test-auth` | nothing (test identity provider in memory) |
+| Frontend | `runcloud-frontend`: `npm test` | nothing (MSAL and fetch are mocked) |
+| Cross-service integration | here: `make test-integration` | Docker; starts the stack with `compose.test.yaml` (test-only identity provider), runs **inside** the Compose network, then restores the normal configuration |
 | All repositories independently | here: `make test-repos` | uv, Node.js, Docker |
 
 CI: every repository has its own workflow. This repository's workflow additionally checks out
 all seven repositories, starts the stack and runs the integration tests.
+
+## Shared auth package (`runcloud_auth`)
+
+The token validation code lives once, in `auth/` here, and is **vendored** into each service as
+`<service>/runcloud_auth/`, so that every service builds and deploys on its own (no private
+package index needed). Rules:
+
+- Edit only `auth/src/runcloud_auth`, then run `make sync-auth` and commit the copies in each
+  service repository.
+- `make check-auth` (also run in this repository's CI) fails when a copy differs.
+- Services exclude the copy from Ruff; it is linted and tested here (`make lint`, `make test-auth`).
 
 ## Git workflow
 

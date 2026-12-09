@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+import httpx
 import pytest
 
 
@@ -48,3 +49,27 @@ def postgres_host() -> str:
 @pytest.fixture(scope="session")
 def kafka_bootstrap() -> str:
     return require_env("KAFKA_BOOTSTRAP_SERVERS")
+
+
+@pytest.fixture(scope="session")
+def test_idp_url() -> str:
+    return require_env("TEST_IDP_URL").rstrip("/")
+
+
+@pytest.fixture(scope="session")
+def issue_token(test_idp_url: str):
+    """Signed access token from the TEST-ONLY identity provider (compose.test.yaml)."""
+
+    def _issue(object_id: str | None = None, **body: object) -> str:
+        payload = {"object_id": object_id, **body}
+        response = httpx.post(f"{test_idp_url}/token", json=payload, timeout=10)
+        response.raise_for_status()
+        return response.json()["access_token"]
+
+    return _issue
+
+
+@pytest.fixture(scope="session")
+def gateway(gateway_url: str):
+    with httpx.Client(base_url=gateway_url, timeout=10) as client:
+        yield client

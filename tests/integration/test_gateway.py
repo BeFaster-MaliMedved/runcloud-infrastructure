@@ -88,3 +88,44 @@ def test_admin_api_is_not_reachable_from_other_containers(gateway_url: str) -> N
     admin_url = gateway_url.rsplit(":", 1)[0] + ":8001/"
     with pytest.raises(httpx.ConnectError):
         httpx.get(admin_url, timeout=3)
+
+
+# ------------------------------------------------------------------ Milestone 2 hardening
+def test_cors_preflight_allows_authorization_header(client: httpx.Client) -> None:
+    response = client.options(
+        "/api/users/v1/me",
+        headers={
+            "Origin": FRONTEND_ORIGIN,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Access-Control-Allow-Origin"] == FRONTEND_ORIGIN
+    assert "Authorization" in response.headers["Access-Control-Allow-Headers"]
+
+
+def test_rate_limit_headers_are_returned(client: httpx.Client) -> None:
+    response = client.get("/api/users/health/live")
+
+    assert response.headers["RateLimit-Limit"] == "600"
+    assert int(response.headers["RateLimit-Remaining"]) < 600
+
+
+def test_oversized_request_body_is_rejected(client: httpx.Client) -> None:
+    response = client.put(
+        "/api/users/v1/me/preferences",
+        content=b"x" * (1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 413
+
+
+@pytest.mark.parametrize("service", SERVICES, ids=lambda s: s.name)
+def test_internal_endpoints_are_not_routed(client: httpx.Client, service: ServiceSpec) -> None:
+    response = client.get(f"{service.prefix}/internal/anything")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"

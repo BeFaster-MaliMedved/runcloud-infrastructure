@@ -1,0 +1,71 @@
+# Integration-test overlay:  docker compose -f compose.yaml -f compose.test.yaml ...
+# (use `make test-integration`, which also restores the normal configuration afterwards).
+#
+# Adds a TEST-ONLY OpenID Connect provider (in-memory keys, no host port) and points every
+# service at it with APP_ENV=test. Without this file the services never trust the test keys:
+# outside APP_ENV=test they reject non-HTTPS metadata URLs at start-up.
+
+x-test-auth-env: &test-auth-env
+  APP_ENV: test
+  AUTH_TENANT_ID: 11111111-2222-3333-4444-555555555555
+  AUTH_OIDC_METADATA_URL: http://test-idp:8080/.well-known/openid-configuration
+  AUTH_AUDIENCE: 66666666-7777-8888-9999-000000000000
+  AUTH_REQUIRED_SCOPES: RunCloud.Access
+
+services:
+  test-idp:
+    build:
+      context: .
+      dockerfile: tests/integration/Dockerfile
+    image: runcloud/integration-tests:local
+    command: ["python", "-m", "tests.test_idp.server"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  user-service:
+    environment: *test-auth-env
+  activity-service:
+    environment: *test-auth-env
+  training-service:
+    environment: *test-auth-env
+  coach-service:
+    environment: *test-auth-env
+  progress-service:
+    environment: *test-auth-env
+
+  integration-tests:
+    profiles: [test]
+    image: runcloud/integration-tests:local
+    depends_on:
+      test-idp:
+        condition: service_healthy
+      kong:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      user-service:
+        condition: service_healthy
+      activity-service:
+        condition: service_healthy
+      training-service:
+        condition: service_healthy
+      coach-service:
+        condition: service_healthy
+      progress-service:
+        condition: service_healthy
+    environment:
+      GATEWAY_URL: http://kong:8000
+      TEST_IDP_URL: http://test-idp:8080
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      POSTGRES_HOST: postgres
+      POSTGRES_SUPERUSER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD}
+      ACTIVITY_DB_PASSWORD: ${ACTIVITY_DB_PASSWORD}
+      TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD}
+      COACH_DB_PASSWORD: ${COACH_DB_PASSWORD}
+      PROGRESS_DB_PASSWORD: ${PROGRESS_DB_PASSWORD}
