@@ -1,49 +1,170 @@
-# runcloud-infrastructure
+# RunCloud – AI Running Coach
 
-Part of **RunCloud – AI Running Coach**. Shared infrastructure, deployment and contracts.
+RunCloud is a cloud-native web application that builds personalised running training plans from
+a runner's history, race goals and availability, and offers an AI coach that can propose plan
+changes for the runner to approve. It is a Cloud Computing course project (Group 30).
 
-## Responsibilities
-- **Azure (Terraform):** AKS, ACR, PostgreSQL Flexible Server (one database per service), Key Vault
-- **Kafka:** Strimzi operator, cluster and topic definitions
-- **Kong:** API gateway routes and plugins (JWT, CORS, rate limiting)
-- **Event contracts:** JSON Schemas for all Kafka events (single source of truth)
-- **Reusable GitHub Actions workflows** used by the service repositories
-- **Local development:** docker-compose for the whole stack
+**This repository (`runcloud-infrastructure`) is the entry point of the project:** it holds the
+local Docker Compose stack, Kong gateway configuration, PostgreSQL and Kafka setup, the shared
+contracts package, cross-service integration tests and project documentation.
 
-## Structure
-```
-terraform/
-├── modules/          # reusable Terraform modules
-└── envs/{dev,prod}/  # environment configurations
-k8s/
-├── namespaces/
-├── kafka/            # Strimzi + topics
-├── kong/             # Kong Ingress Controller + plugins
-└── observability/    # Prometheus / Grafana (optional)
-contracts/events/     # Kafka event JSON Schemas
-local/                # docker-compose for local development
-.github/workflows/    # reusable CI/CD workflows
-```
+> **Status: Milestone 1 – foundation.** All components start locally, are wired together and
+> tested. No business features yet. See [architecture overview](docs/architecture/overview.md)
+> for what is implemented versus planned.
 
-## Repositories
-| Repository | Purpose |
+## 1. Technology stack
+
+| Area | Technology |
 |---|---|
-| runcloud-user-service | Auth, JWT, profiles |
-| runcloud-activity-service | Running activities |
-| runcloud-training-service | Training plans, workouts |
-| runcloud-coach-service | AI coaching |
-| runcloud-progress-service | Statistics, records |
-| runcloud-frontend | Web client |
-| runcloud-infrastructure | This repository |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4 |
+| Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3 |
+| Data | PostgreSQL 17 (one server, five isolated databases) |
+| Messaging | Apache Kafka 4.3 (KRaft mode, single broker) |
+| Gateway | Kong 3.9 (DB-less, declarative) |
+| Tooling | Docker Compose, uv, Ruff, pytest, ESLint, Vitest, GitHub Actions |
+| Later milestones | Microsoft Entra External ID, Garmin Connect, Groq LLM API, AKS, Helm, Terraform, Prometheus/Grafana/Loki |
 
-## Kafka topics
-| Topic | Producer | Consumers |
-|---|---|---|
-| user.events | user | training, coach, progress |
-| activity.events | activity | training, coach, progress |
-| training.events | training | coach, progress |
-| coach.events | coach | training |
-| progress.events | progress | coach |
+## 2. Repository structure
 
-## Status
-Project structure only – implementation pending.
+RunCloud uses **seven independent Git repositories**, cloned side by side into one workspace:
+
+```
+RunCloud/
+├── runcloud-user-service/        FastAPI · user_db      · /api/users
+├── runcloud-activity-service/    FastAPI · activity_db  · /api/activities
+├── runcloud-training-service/    FastAPI · training_db  · /api/training
+├── runcloud-coach-service/       FastAPI · coach_db     · /api/coach
+├── runcloud-progress-service/    FastAPI · progress_db  · /api/progress
+├── runcloud-frontend/            React + Vite + Tailwind
+└── runcloud-infrastructure/      ← this repository
+```
+
+This repository:
+
+```
+runcloud-infrastructure/
+├── compose.yaml            # full local stack
+├── compose.dev.yaml        # optional: host ports for debugging (127.0.0.1 only)
+├── .env.example            # all local settings (development placeholders)
+├── Makefile                # developer commands (make help)
+├── kong/kong.yml           # gateway routes, CORS, request IDs
+├── postgres/init/          # creates the five databases and roles
+├── kafka/                  # topic list and creation script
+├── contracts/              # runcloud-contracts package: event envelope, topics, headers
+├── tests/integration/      # cross-service tests (databases, gateway, Kafka)
+├── scripts/                # clone / status / test-all helpers
+├── docs/                   # architecture, development and API docs
+└── .github/workflows/      # CI: lint, contract tests, full-stack integration test
+```
+
+Each service repository has the same layout (`app/{api,core,db,domain,services}`, `alembic/`,
+`tests/`, `Dockerfile`, `pyproject.toml` + `uv.lock`, CI workflow); see each repository's README.
+
+**How this differs from the milestone's suggested monorepo layout:** the master specification
+requires separate repositories, so `frontend/` → `runcloud-frontend`, `services/*` → the five
+service repositories, and `infrastructure/`, `packages/contracts`, `tests/integration`, `docs/`,
+`scripts/`, `compose.yaml` and `Makefile` → this repository.
+
+## 3. Prerequisites
+
+- Linux (or macOS/WSL2) with **Docker Engine ≥ 24 and Docker Compose v2**
+- **Git**
+- For running repository checks outside Docker: **[uv](https://docs.astral.sh/uv/)** (installs
+  Python 3.12 itself) and **Node.js ≥ 22.12** with npm
+- ~4 GB free RAM for the full stack
+
+Ubuntu: `sudo apt install docker.io docker-compose-v2 nodejs npm pipx && pipx install uv`, then
+add yourself to the `docker` group (`sudo usermod -aG docker $USER`, log out and in).
+
+## 4. Local environment setup
+
+```bash
+mkdir RunCloud && cd RunCloud
+git clone https://github.com/BeFaster-MaliMedved/runcloud-infrastructure.git
+cd runcloud-infrastructure
+make clone          # clones the other six repositories next to this one
+make env            # cp .env.example .env  (development-only values)
+```
+
+## 5. Start and stop
+
+```bash
+docker compose up --build -d     # or: make up      — build and start everything
+docker compose ps                # or: make ps      — all services should become "healthy"
+docker compose logs -f kong      # or: make logs S=kong
+docker compose down              # or: make down    — stop, KEEPING data
+```
+
+Deliberate reset (deletes all PostgreSQL and Kafka data; databases are re-created on next start):
+
+```bash
+docker compose --profile test down -v --remove-orphans     # or: make reset
+```
+
+Debugging mode with host ports (PostgreSQL `127.0.0.1:5432`, Kafka `127.0.0.1:9094`,
+services `127.0.0.1:8101–8105`): `make up-dev`.
+
+## 6. Access
+
+| What | URL |
+|---|---|
+| Frontend | http://localhost:3000 |
+| API gateway (Kong) | http://localhost:8000 |
+| Service via gateway | http://localhost:8000/api/users/ (users, activities, training, coach, progress) |
+| Health | http://localhost:8000/api/users/health/live · `/health/ready` |
+| OpenAPI docs | http://localhost:8000/api/users/docs (same pattern for every service) |
+
+PostgreSQL, Kafka, the services' own ports and the Kong Admin API are **not** published by default.
+Gateway conventions: [docs/api/gateway.md](docs/api/gateway.md).
+
+## 7. Migrations
+
+Each service owns its Alembic migrations, in its own repository. In Docker Compose, every service
+container runs `alembic upgrade head` against its own database at startup (`RUN_MIGRATIONS=true`).
+
+```bash
+make migrate          # apply migrations in all running service containers
+make migrate-status   # current revision per service
+# one service, from its own repository (needs DATABASE_URL, e.g. via make up-dev):
+cd ../runcloud-user-service && make migrate
+```
+
+## 8. Tests
+
+| Command (in this repository) | What it runs |
+|---|---|
+| `make test-integration` | Cross-service tests in a container on the Compose network: all five databases exist, each role can use only its own database (20 negative cross-access cases), Kong routes all five prefixes, 404s, CORS, request IDs, admin API not exposed, Kafka topics, produce/consume |
+| `make test-contracts` | Unit tests of the shared contracts package |
+| `make lint` | Ruff on this repository |
+| `make test-repos` | Every repository built and tested **independently** (lint, tests, Docker build) |
+| `make status` | Branch/commit/changes of each of the seven repositories |
+
+Per repository: `make test` (services, unit tests; database tests when `TEST_DATABASE_URL` is set)
+and `npm test` (frontend). No test needs Garmin, an LLM API or Azure credentials.
+
+## 9. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `required variable ... is missing a value` | Run `make env` (creates `.env` from `.env.example`) |
+| `permission denied ... docker.sock` | Add yourself to the `docker` group and log in again |
+| Port 8000 or 3000 already in use | Change `KONG_PROXY_PORT` / `FRONTEND_PORT` in `.env` (then also `PUBLIC_API_BASE_URL`) |
+| A service stays `unhealthy` | `make logs S=<service>`: usually invalid configuration (the service lists the variable) or PostgreSQL not ready |
+| `password authentication failed` after changing `.env` passwords | Init scripts run only on an empty volume: run `make db-init` (updates passwords) or `make reset` |
+| `build path ../runcloud-... does not exist` | Clone the sibling repositories: `make clone` (or set `RUNCLOUD_WORKSPACE`) |
+| Frontend shows *Unreachable* | Is Kong up (`make ps`)? Is the page opened on an origin allowed by CORS (localhost:3000 / 5173)? |
+| Kafka unhealthy after an unclean shutdown | `docker compose restart kafka`; if it persists, `make reset` (deletes local data) |
+
+More detail: [local development guide](docs/development/local-setup.md).
+
+## Documentation
+
+- [Architecture overview](docs/architecture/overview.md): components, data ownership, implemented vs planned
+- [Local development guide](docs/development/local-setup.md): configuration, databases, Kafka, testing
+- [API gateway conventions](docs/api/gateway.md): routing, health and error formats, CORS
+- [Contracts package](contracts/README.md): event envelope and topic names
+
+## Limitations (local environment)
+
+A single PostgreSQL server and a single Kafka broker are **not highly available**; they are meant
+for local development. All credentials in `.env.example` are development placeholders.

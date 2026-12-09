@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.13.13"
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Contract tests
+        run: uv run pytest -v
+      - name: Validate Compose file
+        run: cp .env.example .env && docker compose config --quiet
+
+  stack-integration:
+    # Checks out all seven repositories as siblings (main branches), starts the whole stack
+    # and runs the cross-service integration tests.
+    runs-on: ubuntu-latest
+    needs: lint-and-contracts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: runcloud-infrastructure
+      - uses: actions/checkout@v7
+        with: { repository: BeFaster-MaliMedved/runcloud-user-service, path: runcloud-user-service }
+      - uses: actions/checkout@v7
+        with: { repository: BeFaster-MaliMedved/runcloud-activity-service, path: runcloud-activity-service }
+      - uses: actions/checkout@v7
+        with: { repository: BeFaster-MaliMedved/runcloud-training-service, path: runcloud-training-service }
+      - uses: actions/checkout@v7
+        with: { repository: BeFaster-MaliMedved/runcloud-coach-service, path: runcloud-coach-service }
+      - uses: actions/checkout@v7
+        with: { repository: BeFaster-MaliMedved/runcloud-progress-service, path: runcloud-progress-service }
+      - uses: actions/checkout@v7
+        with: { repository: BeFaster-MaliMedved/runcloud-frontend, path: runcloud-frontend }
+      - name: Start stack
+        working-directory: runcloud-infrastructure
+        run: |
+          cp .env.example .env
+          docker compose up --build -d
+      - name: Integration tests
+        working-directory: runcloud-infrastructure
+        run: docker compose --profile test run --rm --build integration-tests
+      - name: Container status and logs
+        if: always()
+        working-directory: runcloud-infrastructure
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=200
+      - name: Tear down
+        if: always()
+        working-directory: runcloud-infrastructure
+        run: docker compose --profile test down -v

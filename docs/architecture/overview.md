@@ -1,0 +1,122 @@
+# Architecture overview
+
+Status legend: **✅ implemented** (Milestone 1) · **🕓 planned** (later milestone, number in brackets).
+
+## Component diagram
+
+```mermaid
+flowchart LR
+    browser([Browser])
+
+    subgraph local["Docker Compose network (runcloud)"]
+        fe["Frontend ✅<br/>React · nginx :8080"]
+        kong["Kong gateway ✅<br/>DB-less · :8000"]
+
+        subgraph services["FastAPI microservices ✅"]
+            us["user-service"]
+            as["activity-service"]
+            ts["training-service"]
+            cs["coach-service"]
+            ps["progress-service"]
+        end
+
+        subgraph pg["PostgreSQL 17 ✅ (one server)"]
+            udb[(user_db)]
+            adb[(activity_db)]
+            tdb[(training_db)]
+            cdb[(coach_db)]
+            pdb[(progress_db)]
+        end
+
+        kafka{{"Kafka 4.3 KRaft ✅<br/>runcloud.activities · .training-plans<br/>.workouts · .sync"}}
+        worker["training worker 🕓 [4]"]
+    end
+
+    subgraph external["External integrations 🕓"]
+        entra["Microsoft Entra External ID [2]"]
+        garmin["Garmin Connect API [3]"]
+        groq["Groq LLM API [4,5]"]
+        func["Azure Functions daily sync [8]"]
+    end
+
+    browser -->|":3000 static site"| fe
+    browser -->|":8000 /api/*"| kong
+    kong --> us & as & ts & cs & ps
+    us --> udb
+    as --> adb
+    ts --> tdb
+    cs --> cdb
+    ps --> pdb
+    as -. events 🕓 .-> kafka
+    ts -. events 🕓 .-> kafka
+    kafka -. consume 🕓 .-> ts & ps
+    ps -. gRPC 🕓 [6] .-> as
+    browser -. OIDC PKCE 🕓 .-> entra
+    as -. adapter 🕓 .-> garmin
+    ts -. plan generation 🕓 .-> groq
+    cs -. proposals 🕓 .-> groq
+    func -. trigger sync 🕓 .-> as
+    ts --- worker
+```
+
+## What exists after Milestone 1
+
+| Component | State | Notes |
+|---|---|---|
+| Frontend | ✅ | Landing page, layout, navigation placeholder, live connectivity panel calling all five services through Kong |
+| Kong | ✅ | Five prefix routes (`/api/users`, `/api/activities`, `/api/training`, `/api/coach`, `/api/progress`), CORS for local origins, `X-Request-ID` correlation, timeouts; Admin API bound to container loopback |
+| Five FastAPI services | ✅ | `/`, `/health/live`, `/health/ready` (PostgreSQL check), `/docs`; config validation at startup; consistent JSON errors; request ID propagation; independent Dockerfile, tests, CI |
+| PostgreSQL | ✅ | One server, five databases, five least-privilege roles; cross-database connections denied |
+| Alembic | ✅ | Per service; initial migration `0001` creates `schema_info` in the service's own database |
+| Kafka | ✅ | Single KRaft broker, four RunCloud topics (3 partitions, RF 1), auto-creation disabled |
+| Contracts | ✅ | `runcloud-contracts`: event envelope (Pydantic + JSON Schema), topic names, header names |
+| Authentication (Entra External ID) | 🕓 M2 | Kong currently passes requests without authentication |
+| Business events, outbox, idempotent consumers | 🕓 M3–M6 | Topics exist; no business events yet |
+| gRPC (progress → activity), GraphQL (progress) | 🕓 M6 | |
+| Training worker, LLM integration | 🕓 M4–M5 | |
+| AKS, Helm, Terraform, ACR, CD | 🕓 M8 | |
+| Prometheus, Grafana, Loki | 🕓 M9 | |
+
+## Service responsibilities and data ownership
+
+| Service | Owns (database) | Gateway prefix |
+|---|---|---|
+| User Service | Profiles linked to Entra identities, preferences, training days, long-run day, unavailability (`user_db`) | `/api/users` |
+| Activity Service | Garmin connections, synchronization, activities, deduplication (`activity_db`) | `/api/activities` |
+| Training Plan Service | Race goals, plans, workout calendar, plan versions (event sourcing, CQRS), change validation (`training_db`) | `/api/training` |
+| AI Coach Service | Conversations, feedback, structured change proposals (`coach_db`) | `/api/coach` |
+| Progress Service | Statistics and analytics projections (`progress_db`) | `/api/progress` |
+
+Rules enforced from the start:
+
+1. **Database per service.** Each service receives only its own connection string. Its role
+   (`<service>_app`) owns its database and has no other privileges; `CONNECT` is revoked from
+   `PUBLIC` on every database, so a role cannot even connect to another service's database
+   (verified by `tests/integration/test_databases.py`).
+2. **No shared persistence code.** Only contracts (event envelope, topic names, header names) are
+   shared, as a versioned package. No service imports another service's code.
+3. **The frontend talks only to Kong.** Services are reachable from the host only via the gateway
+   (or explicitly through `compose.dev.yaml` for debugging).
+
+## Communication (target architecture)
+
+| Mechanism | Used for | Milestone |
+|---|---|---|
+| REST via Kong | Frontend → services | ✅ routing; endpoints from M2 |
+| REST (internal) | Synchronous service-to-service calls (e.g. training → user for availability) | M4–M5 |
+| Kafka | Domain events with the common envelope, transactional outbox, idempotent consumers | M3–M6 |
+| gRPC | Progress Service → Activity Service (normalized activities) | M6 |
+| GraphQL | Frontend → Progress Service statistics | M6 |
+
+## Request IDs
+
+Kong's `correlation-id` plugin sets `X-Request-ID` (or keeps a valid incoming one). Every service
+echoes it in responses and includes it in error bodies. Events will copy it to
+`EventEnvelope.correlation_id`, so a request can be traced across services and topics.
+
+## Availability
+
+The local stack runs one PostgreSQL instance and one Kafka broker with replication factor 1.
+**Neither is highly available**: losing the container or its volume loses availability (and,
+for the volume, data). This is acceptable for development; production considerations are
+documented with the Azure deployment (Milestone 8).

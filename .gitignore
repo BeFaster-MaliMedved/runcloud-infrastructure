@@ -1,15 +1,15 @@
-# Terraform
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfvars
-!*.tfvars.example
-crash.log
-.terraform.lock.hcl
-# Secrets / env
+# Local environment / secrets
 .env
 *.pem
 kubeconfig*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
 # Editors
 .idea/
 .vscode/

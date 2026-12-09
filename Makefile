@@ -1,0 +1,77 @@
+.DEFAULT_GOAL := help
+COMPOSE     := docker compose
+COMPOSE_DEV := docker compose -f compose.yaml -f compose.dev.yaml
+SERVICES    := user-service activity-service training-service coach-service progress-service
+DB          ?= user_db
+
+.PHONY: help env up up-dev down reset ps logs migrate migrate-status db-init psql \
+        kafka-topics kafka-describe test test-contracts test-integration test-repos lint \
+        clone status
+
+help: ## Show available commands
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
+
+# ------------------------------------------------------------------ stack
+env: ## Create .env from .env.example (does not overwrite)
+	@test -f .env && echo ".env already exists" || (cp .env.example .env && echo "created .env")
+
+up: ## Build and start the full stack in the background
+	$(COMPOSE) up --build -d
+
+up-dev: ## Like `up`, plus host ports for services, PostgreSQL and Kafka (127.0.0.1 only)
+	$(COMPOSE_DEV) up --build -d
+
+down: ## Stop the stack (keeps data volumes)
+	$(COMPOSE) down
+
+reset: ## Stop the stack and DELETE all local data (PostgreSQL + Kafka volumes)
+	$(COMPOSE) --profile test down -v --remove-orphans
+
+ps: ## Show container status and health
+	$(COMPOSE) ps -a
+
+logs: ## Follow logs (all, or one: make logs S=user-service)
+	$(COMPOSE) logs -f --tail=100 $(S)
+
+# ------------------------------------------------------------------ database
+migrate: ## Apply Alembic migrations in every running service container
+	@for s in $(SERVICES); do echo "== $$s"; $(COMPOSE) exec -T $$s alembic upgrade head || exit 1; done
+
+migrate-status: ## Show the current Alembic revision of every service
+	@for s in $(SERVICES); do echo "== $$s"; $(COMPOSE) exec -T $$s alembic current || exit 1; done
+
+db-init: ## Re-run the (idempotent) database/role initialization script
+	$(COMPOSE) exec -T postgres bash /docker-entrypoint-initdb.d/01-create-service-databases.sh
+
+psql: ## Open psql as the superuser (make psql DB=activity_db)
+	$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d $(DB)'
+
+# ------------------------------------------------------------------ kafka
+kafka-topics: ## List Kafka topics
+	$(COMPOSE) exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+
+kafka-describe: ## Describe Kafka topics (partitions, replicas)
+	$(COMPOSE) exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe
+
+# ------------------------------------------------------------------ quality
+lint: ## Lint the Python code in this repository
+	uv run ruff check .
+	uv run ruff format --check .
+
+test-contracts: ## Unit-test the shared contracts package
+	uv run pytest -v
+
+test-integration: ## Run cross-service integration tests against the running stack
+	$(COMPOSE) --profile test run --rm --build integration-tests
+
+test: lint test-contracts test-integration ## Lint, contract tests and integration tests
+
+test-repos: ## Build and test every sibling repository independently
+	./scripts/test-all-repos.sh
+
+# ------------------------------------------------------------------ workspace
+clone: ## Clone any missing sibling repositories next to this one
+	./scripts/clone-repos.sh
+
+status: ## Show git status of all seven repositories
+	./scripts/repos-status.sh

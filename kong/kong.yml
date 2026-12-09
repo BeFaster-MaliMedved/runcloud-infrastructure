@@ -1,0 +1,86 @@
+# Kong declarative configuration (DB-less mode) for local development.
+#
+# Path convention: public prefix /api/<area> is stripped before forwarding, so
+#   GET /api/users/health/ready  ->  user-service  GET /health/ready
+# Each service's Uvicorn runs with UVICORN_ROOT_PATH=/api/<area>, so its /docs page loads its OpenAPI
+# schema through the same prefix.
+#
+# Authentication is added in Milestone 2.
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: user-service
+    url: http://user-service:8000
+    connect_timeout: 5000
+    write_timeout: 30000
+    read_timeout: 30000
+    retries: 1
+    routes:
+      - name: users
+        paths: [/api/users]
+        strip_path: true
+
+  - name: activity-service
+    url: http://activity-service:8000
+    connect_timeout: 5000
+    write_timeout: 30000
+    read_timeout: 30000
+    retries: 1
+    routes:
+      - name: activities
+        paths: [/api/activities]
+        strip_path: true
+
+  - name: training-service
+    url: http://training-service:8000
+    connect_timeout: 5000
+    write_timeout: 30000
+    read_timeout: 30000
+    retries: 1
+    routes:
+      - name: training
+        paths: [/api/training]
+        strip_path: true
+
+  - name: coach-service
+    url: http://coach-service:8000
+    connect_timeout: 5000
+    write_timeout: 30000
+    read_timeout: 30000
+    retries: 1
+    routes:
+      - name: coach
+        paths: [/api/coach]
+        strip_path: true
+
+  - name: progress-service
+    url: http://progress-service:8000
+    connect_timeout: 5000
+    write_timeout: 30000
+    read_timeout: 30000
+    retries: 1
+    routes:
+      - name: progress
+        paths: [/api/progress]
+        strip_path: true
+
+plugins:
+  - name: cors
+    config:
+      origins:
+        - http://localhost:3000
+        - http://127.0.0.1:3000
+        - http://localhost:5173
+        - http://127.0.0.1:5173
+      methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+      headers: [Accept, Authorization, Content-Type, X-Request-ID]
+      exposed_headers: [X-Request-ID]
+      credentials: false
+      max_age: 3600
+
+  - name: correlation-id
+    config:
+      header_name: X-Request-ID
+      generator: uuid
+      echo_downstream: true
