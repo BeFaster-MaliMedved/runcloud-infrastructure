@@ -8,7 +8,7 @@ Shared **messaging contracts** for RunCloud services:
 | `schemas/event-envelope.v1.json` | The same envelope as a language-neutral JSON Schema (draft 2020-12) |
 | `topics.py` | Kafka topic names (`runcloud.activities`, `runcloud.training-plans`, `runcloud.workouts`, `runcloud.sync`) |
 | `headers.py` | Shared HTTP header names (`X-Request-ID`) |
-| `../proto/runcloud/activity/v1/activity_service.proto` | gRPC contract Progress → Activity Service (contract only; server in a later milestone) |
+| `../proto/runcloud/activity/v1/activity_service.proto` | gRPC contract Progress → Activity Service (served since Milestone 6; generated into both services by `make sync-proto`, checked in CI; [API](../docs/api/activity-grpc.md)) |
 
 **Not here, by design:** database models or repositories. Each service owns its persistence.
 

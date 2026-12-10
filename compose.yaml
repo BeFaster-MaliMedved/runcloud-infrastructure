@@ -171,6 +171,11 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       ACTIVITY_PROVIDERS: ${ACTIVITY_PROVIDERS:-garmin_personal,demo}
+      # Internal gRPC API on :50051 (internal network only; Kong never routes it). Only the
+      # Progress Service may call it, with its own secret; its read_any_user grant is used
+      # solely for backfill / reconciliation / verification (docs/api/activity-grpc.md).
+      GRPC_CLIENT_TOKENS: progress-service=${PROGRESS_GRPC_TOKEN:?Set PROGRESS_GRPC_TOKEN in .env}
+      GRPC_CLIENT_GRANTS: progress-service=read_any_user
 
   activity-worker:
     # Same image as activity-service: runs synchronization jobs and publishes the outbox to
@@ -216,6 +221,8 @@ services:
       LLM_MAX_CONCURRENT: ${LLM_MAX_CONCURRENT:-2}
       # Only the AI Coach knows this secret (internal proposal validation/application).
       INTERNAL_COACH_TOKEN: ${COACH_INTERNAL_TOKEN:?Set COACH_INTERNAL_TOKEN in .env}
+      # Only the Progress Service knows this one (read-only plan snapshots for rebuilds).
+      INTERNAL_PROGRESS_TOKEN: ${PROGRESS_INTERNAL_TOKEN:?Set PROGRESS_INTERNAL_TOKEN in .env}
 
   training-worker:
     # Same image as training-service: runs plan generation jobs, consumes activity events
@@ -264,10 +271,38 @@ services:
     <<: *python-service
     build: ${RUNCLOUD_WORKSPACE:-..}/runcloud-progress-service
     image: runcloud/progress-service:local
-    environment:
+    environment: &progress-env
       <<: *python-service-env
       UVICORN_ROOT_PATH: /api/progress
       DATABASE_URL: postgresql+psycopg://progress_app:${PROGRESS_DB_PASSWORD:?Set PROGRESS_DB_PASSWORD in .env}@postgres:5432/progress_db
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # Rebuild / backfill sources (python -m app.cli rebuild ...): never their databases.
+      ACTIVITY_GRPC_TARGET: activity-service:50051
+      GRPC_SERVICE_TOKEN: ${PROGRESS_GRPC_TOKEN:?Set PROGRESS_GRPC_TOKEN in .env}
+      TRAINING_SERVICE_URL: http://training-service:8000
+      INTERNAL_PROGRESS_TOKEN: ${PROGRESS_INTERNAL_TOKEN:?Set PROGRESS_INTERNAL_TOKEN in .env}
+
+  progress-worker:
+    # Same image as progress-service: consumes runcloud.activities, runcloud.training-plans and
+    # runcloud.workouts into the analytics projections. No ports. Starts after progress-service,
+    # which applies the migrations.
+    image: runcloud/progress-service:local
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    environment:
+      <<: *progress-env
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      progress-service:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
 
   # ---------------------------------------------------------------- frontend
   frontend:

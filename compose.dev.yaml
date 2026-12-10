@@ -5,6 +5,7 @@
 # PostgreSQL  127.0.0.1:5432   (run service DB tests / Alembic from the host)
 # Kafka       127.0.0.1:9094   (HOST listener, advertised as localhost:9094)
 # Services    127.0.0.1:8101–8105 (direct access, bypassing Kong)
+# gRPC        127.0.0.1:50051  (Activity Service internal gRPC API)
 
 services:
   postgres:
@@ -14,7 +15,7 @@ services:
   user-service:
     ports: ["127.0.0.1:8101:8000"]
   activity-service:
-    ports: ["127.0.0.1:8102:8000"]
+    ports: ["127.0.0.1:8102:8000", "127.0.0.1:50051:50051"]
   training-service:
     ports: ["127.0.0.1:8103:8000"]
   coach-service:

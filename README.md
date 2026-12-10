@@ -8,7 +8,15 @@ changes for the runner to approve. It is a Cloud Computing course project (Group
 local Docker Compose stack, Kong gateway configuration, PostgreSQL and Kafka setup, the shared
 contracts package, cross-service integration tests and project documentation.
 
-> **Status: Milestone 5 – AI Coach.** Runners chat with an AI coach that answers from their real
+> **Status: Milestone 6 – Progress analytics.** The Progress Service consumes activity, plan and
+> workout events from Kafka into its own projections (`progress_db`) and serves weekly/monthly
+> volume, distance-weighted pace, running frequency, training adherence and planned-versus-actual
+> comparisons through **GraphQL** (`/api/progress/graphql`). It rebuilds and verifies its
+> projections from the Activity Service over **gRPC** and from Training Plan Service snapshots.
+> The **Progress** page shows the dashboard and how fresh the analytics are
+> ([Progress Service](docs/architecture/progress-service.md)).
+>
+> **Milestone 5 – AI Coach.** Runners chat with an AI coach that answers from their real
 > plan, recent runs and post-run feedback (context retrieved through the other services' APIs,
 > never their databases). Change requests such as "I can't run on Wednesday" become **structured
 > proposals** that the Training Plan Service validates; the runner sees a before/after preview and
@@ -204,6 +212,14 @@ undoes it). Give post-run feedback on an activity's page (**How did it feel?**);
 it as context. The coach answers with the mock model unless `COACH_LLM_PROVIDER` and
 `COACH_LLM_API_KEY` are set in `.env` ([AI coach LLM](docs/integrations/ai-coach-llm.md)).
 
+### Progress
+
+Open **Progress** for this week's distance, runs, pace and plan adherence, weekly distance and
+pace charts, planned vs actual per week and your recent runs (last 4 / 8 weeks, 3 months or a
+custom range). New runs appear within seconds; the banner shows when analytics were last updated.
+Operators: `make progress-status`, `make progress-rebuild [USER_KEY=…]`,
+`make progress-verify USER_KEY=…` ([analytics rebuild](docs/development/analytics-rebuild.md)).
+
 ## 7. Migrations
 
 Each service owns its Alembic migrations, in its own repository. In Docker Compose, every service
@@ -220,7 +236,7 @@ cd ../runcloud-user-service && make migrate
 
 | Command (in this repository) | What it runs |
 |---|---|
-| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation; Activity Service end to end (demo connection → worker sync → activities, events consumed from Kafka and validated against the envelope schema, manual entries, user isolation, internal trigger blocked at Kong but working inside the network with the service token); Training Plan Service end to end (race goal → worker generation with the mock provider → draft → acceptance → calendar → edit with version conflict → restore → `plan.*`/`workout.*` events on Kafka validated against the envelope → an activity event published to Kafka matched by the worker, duplicate ignored; append-only event store; isolation); AI Coach end to end with the mock coach (answer from the real plan → proposal validated by the Training Plan Service → nothing changed before acceptance → accept once, duplicate accept idempotent → `plan.proposal_applied` on Kafka → stale proposal after a manual edit → reject → undo via restore; feedback ownership; coach tables only in `coach_db`) |
+| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation; Activity Service end to end (demo connection → worker sync → activities, events consumed from Kafka and validated against the envelope schema, manual entries, user isolation, internal trigger blocked at Kong but working inside the network with the service token); Training Plan Service end to end (race goal → worker generation with the mock provider → draft → acceptance → calendar → edit with version conflict → restore → `plan.*`/`workout.*` events on Kafka validated against the envelope → an activity event published to Kafka matched by the worker, duplicate ignored; append-only event store; isolation); Progress end to end (manual runs → Kafka → progress-worker → GraphQL weekly/monthly totals and pace, edit/delete reflected, isolation; generated plan → adherence and planned vs actual, matched run counted once; Activity gRPC API with the Progress Service's credentials: pagination, range, summary, authentication, delegated vs. grant access), followed by a verified rebuild of every user's analytics; AI Coach end to end with the mock coach (answer from the real plan → proposal validated by the Training Plan Service → nothing changed before acceptance → accept once, duplicate accept idempotent → `plan.proposal_applied` on Kafka → stale proposal after a manual edit → reject → undo via restore; feedback ownership; coach tables only in `coach_db`) |
 | `make test-auth` | Unit tests of the shared `runcloud_auth` package (validation, key rotation, IdP outage) |
 | `make check-auth` / `make sync-auth` | Check / update the vendored `runcloud_auth` copy in each service |
 | `make test-contracts` | Unit tests of the shared contracts and auth packages |
@@ -270,6 +286,8 @@ More detail: [local development guide](docs/development/local-setup.md).
 - [LLM provider](docs/integrations/llm-provider.md) · [Plan generation rules](docs/development/plan-generation.md)
 - [AI Coach Service architecture](docs/architecture/ai-coach-service.md) · [Plan-change workflow](docs/architecture/plan-change-workflow.md)
 - [AI Coach Service API](docs/api/ai-coach-service.md) · [AI coach LLM integration](docs/integrations/ai-coach-llm.md) · [AI coach testing](docs/development/ai-coach-testing.md)
+- [Progress Service architecture](docs/architecture/progress-service.md) · [Analytics projections and formulas](docs/architecture/analytics-projections.md)
+- [Progress GraphQL API](docs/api/progress-graphql.md) · [Activity gRPC API](docs/api/activity-grpc.md) · [Progress consumers](docs/events/progress-consumers.md) · [Analytics rebuild](docs/development/analytics-rebuild.md)
 - [Garmin API research](docs/integrations/garmin-api-research.md) · [Garmin setup and testing](docs/integrations/garmin-setup.md)
 - [Contracts package](contracts/README.md): event envelope and topic names
 - [Authentication design](docs/authentication/overview.md): token validation, authorization, test identity provider

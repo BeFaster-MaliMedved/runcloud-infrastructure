@@ -1,14 +1,24 @@
 // RunCloud Activity Service – internal gRPC contract (service-to-service only).
 //
-// Status: CONTRACT ONLY (Milestone 3). The server is implemented in a later milestone, when the
-// Progress Service needs bulk access to normalized activities (decision: progress -> activity
-// over gRPC). Never exposed through Kong; callers authenticate with the shared internal service
-// token sent as gRPC metadata "x-internal-token".
+// Implemented in Milestone 6: the Activity Service serves it next to its REST API; the Progress
+// Service is the client (historical backfill, reconciliation, verification of its projections).
+// Never exposed through Kong.
+//
+// Authentication and authorization (docs/api/activity-grpc.md): every call carries the caller's
+// service identity as metadata "x-service-name" + "x-service-token" (a per-caller secret). A
+// user_key in a request is NOT sufficient on its own; the call must also be authorized by either
+//   - "authorization: Bearer <user access token>" whose verified identity equals user_key
+//     (delegated access), or
+//   - an explicit service grant configured for the caller in the Activity Service (the Progress
+//     Service's grant allows reading normalized activities of any user for analytics recovery),
+//     together with metadata "x-purpose" (backfill | reconciliation | verification), logged.
+// Correlation: metadata "x-request-id" is propagated into the server's logs.
 //
 // Field semantics match the REST API and the activity.* Kafka events
 // (docs/api/activity-service.md, docs/events/activity-events.md):
 // distances in metres, durations in seconds, pace in seconds per km, heart rate in bpm.
 // Optional metrics use `optional` so "missing" is distinguishable from 0.
+// Field numbers are stable: never reuse or renumber; add new fields with new numbers.
 
 syntax = "proto3";
 
@@ -19,11 +29,20 @@ import "google/protobuf/timestamp.proto";
 option java_multiple_files = true;
 
 service ActivityService {
-  // Normalized running activities of one user whose local date is within [from_date, to_date].
+  // Normalized running activities of one user whose local date is within [from_date, to_date],
+  // paginated (bounded page size).
   rpc ListActivities(ListActivitiesRequest) returns (ListActivitiesResponse);
 
   // One activity of one user. NOT_FOUND if it does not exist or belongs to another user.
   rpc GetActivity(GetActivityRequest) returns (Activity);
+
+  // Totals of one user's activities in [from_date, to_date] (Milestone 6): used to verify
+  // analytics projections against the source of truth.
+  rpc GetActivitySummary(GetActivitySummaryRequest) returns (ActivitySummary);
+
+  // Users that have at least one activity, paginated (Milestone 6). Service grant only: used to
+  // discover whose projections to rebuild.
+  rpc ListUserKeys(ListUserKeysRequest) returns (ListUserKeysResponse);
 }
 
 enum ActivitySource {
@@ -41,7 +60,7 @@ message LocalDate {
 }
 
 message ListActivitiesRequest {
-  // "<tenant id>:<object id>" from the verified access token (the RunCloud user key).
+  // "<tenant id>:<object id>" (the RunCloud user key); must be authorized, see above.
   string user_key = 1;
   LocalDate from_date = 2;
   LocalDate to_date = 3;  // inclusive; at most 3 years after from_date
@@ -76,4 +95,30 @@ message Activity {
   optional double elevation_gain_m = 14;
   optional double calories = 15;
   google.protobuf.Timestamp updated_at = 16;
+}
+
+message GetActivitySummaryRequest {
+  string user_key = 1;
+  LocalDate from_date = 2;
+  LocalDate to_date = 3;  // inclusive; at most 3 years after from_date
+}
+
+message ActivitySummary {
+  int32 activity_count = 1;
+  double total_distance_m = 2;
+  double total_elapsed_duration_s = 3;
+  double total_moving_duration_s = 4;  // sum over activities that have a moving duration
+  int32 activities_with_moving_duration = 5;
+  optional LocalDate first_date = 6;  // absent when activity_count = 0
+  optional LocalDate last_date = 7;
+}
+
+message ListUserKeysRequest {
+  int32 page_size = 1;    // 1..1000, default 500
+  string page_token = 2;  // empty for the first page
+}
+
+message ListUserKeysResponse {
+  repeated string user_keys = 1;  // sorted
+  string next_page_token = 2;
 }

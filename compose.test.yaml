@@ -58,6 +58,11 @@ services:
       COACH_MESSAGES_PER_MINUTE: "120"
   progress-service:
     environment: *test-auth-env
+  progress-worker:
+    environment:
+      <<: *test-auth-env
+      LAG_REFRESH_SECONDS: "1"
+      CONSUMER_MAX_ATTEMPTS: "2"
 
   integration-tests:
     profiles: [test]
@@ -83,6 +88,8 @@ services:
         condition: service_healthy
       progress-service:
         condition: service_healthy
+      progress-worker:
+        condition: service_healthy
     environment:
       GATEWAY_URL: http://kong:8000
       TEST_IDP_URL: http://test-idp:8080
@@ -97,3 +104,5 @@ services:
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD}
       COACH_DB_PASSWORD: ${COACH_DB_PASSWORD}
       PROGRESS_DB_PASSWORD: ${PROGRESS_DB_PASSWORD}
+      PROGRESS_GRPC_TOKEN: ${PROGRESS_GRPC_TOKEN}
+      ACTIVITY_GRPC_TARGET: activity-service:50051

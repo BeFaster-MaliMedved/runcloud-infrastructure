@@ -31,6 +31,7 @@ flowchart LR
         kafka{{"Kafka 4.3 KRaft ✅<br/>runcloud.activities · .training-plans<br/>.workouts · .sync"}}
         aw["activity-worker ✅<br/>sync jobs · outbox publisher"]
         worker["training-worker ✅<br/>generation jobs · activity consumer<br/>outbox publisher"]
+        pw["progress-worker ✅<br/>analytics consumer"]
     end
 
     subgraph external["External integrations"]
@@ -56,8 +57,10 @@ flowchart LR
     aw -->|activity.* events| kafka
     worker -->|"plan.* / workout.* events<br/>(incl. plan.proposal_applied)"| kafka
     kafka -->|activity.* consumed| worker
-    kafka -. consume 🕓 .-> ps
-    ps -. gRPC 🕓 [6] .-> as
+    kafka -->|"activity.* · plan.* · workout.*"| pw
+    pw --> pdb
+    ps -->|"gRPC :50051 (rebuild / verify)"| as
+    ps -->|"plan snapshots /internal/v1/progress<br/>(rebuild; shared secret)"| ts
     browser -->|OIDC PKCE| entra
     aw -->|Personal API| garmin
     worker -. plan generation (opt-in; mock by default) .-> groq
@@ -65,11 +68,11 @@ flowchart LR
     func -. trigger sync 🕓 .-> as
 ```
 
-## What exists after Milestone 5
+## What exists after Milestone 6
 
 | Component | State | Notes |
 |---|---|---|
-| Frontend | ✅ | AI Coach chat (conversation list, history, context chips, proposal cards with before/after, accept/reject, stale handling, links to plan and history), post-run feedback on activity pages; landing page with live connectivity panel; training plan (race goal, generation progress, draft preview/accept, week/month calendar, workout editing with dry-run warnings, history/compare/restore, match suggestions); MSAL sign-up/sign-in/sign-out (redirect, PKCE); protected routes; onboarding; settings (profile, preferences); availability with date pickers; app shell with placeholders for later areas |
+| Frontend | ✅ | AI Coach chat (conversation list, history, context chips, proposal cards with before/after, accept/reject, stale handling, links to plan and history), post-run feedback on activity pages; landing page with live connectivity panel; training plan (race goal, generation progress, draft preview/accept, week/month calendar, workout editing with dry-run warnings, history/compare/restore, match suggestions); MSAL sign-up/sign-in/sign-out (redirect, PKCE); protected routes; onboarding; settings (profile, preferences); availability with date pickers; **Progress dashboard** (overview cards, weekly distance, pace trend, planned vs actual, adherence, recent runs, 4w/8w/3m/custom ranges, freshness banner; GraphQL via graphql-request, charts via recharts) |
 | Kong | ✅ | Five prefix routes (`/api/users`, `/api/activities`, `/api/training`, `/api/coach`, `/api/progress`), CORS for local origins, `X-Request-ID` correlation, timeouts, 600 req/min per IP, 1 MB body limit, `/api/*/internal` blocked (404); Admin API bound to container loopback; forwards bearer tokens (does not validate them) |
 | Five FastAPI services | ✅ | `/`, `/health/live`, `/health/ready` (PostgreSQL check), `/docs`; config validation at startup; consistent JSON errors; request ID propagation; independent Dockerfile, tests, CI |
 | PostgreSQL | ✅ | One server, five databases, five least-privilege roles; cross-database connections denied |
@@ -80,8 +83,9 @@ flowchart LR
 | User Service | ✅ | `user_db`: users (`tid`+`oid` identity), runner preferences, unavailability periods; `/v1/me`, `/v1/me/preferences`, `/v1/me/unavailability`; idempotent concurrent-safe provisioning |
 | Activity Service | ✅ (Garmin adapter verified live 2026-12-10) | `activity_db`: Garmin/demo connection (encrypted credentials), durable sync jobs, normalized running activities with deduplication, transactional outbox; worker container; manual entries; `activity.*` events on Kafka ([architecture](activity-service.md), [API](../api/activity-service.md), [events](../events/activity-events.md), [Garmin](../integrations/garmin-api-research.md)) |
 | Training Plan Service | ✅ (mock provider by default; Groq verified live 2026-12-10, free tier limits plans to ~9–10 weeks) | `training_db`: race goals, asynchronous generation jobs with leases/retries/repair, drafts, **event-sourced plans** (append-only `plan_events`) with synchronous CQRS projections and rebuild, calendar, workout editing with dry-run validation, version history/compare/restore, deterministic activity matching from Kafka; `training-worker` container ([architecture](training-plan-service.md), [ES/CQRS](event-sourcing-cqrs.md), [API](../api/training-plan-service.md), [events](../events/training-plan-events.md), [LLM](../integrations/llm-provider.md)) |
-| Business events, outbox | ✅ M3 (activity) · ✅ M4 (training) · 🕓 M6 (progress) | Outbox + at-least-once publishing in Activity and Training services; the Training Plan Service consumes `runcloud.activities` idempotently |
-| gRPC (progress → activity), GraphQL (progress) | 🕓 M6 | Activity gRPC **contract** defined in M3 (`contracts/proto/runcloud/activity/v1`) |
+| Business events, outbox | ✅ M3 (activity) · ✅ M4 (training) · ✅ M6 (progress consumer) | Outbox + at-least-once publishing in Activity and Training services (M6 fixed a delivery-report bug that republished every event); the Training Plan Service consumes `runcloud.activities`, the Progress Service all three topics, idempotently ([progress consumers](../events/progress-consumers.md)) |
+| gRPC (progress → activity), GraphQL (progress) | ✅ M6 | Activity Service serves `runcloud.activity.v1.ActivityService` on :50051 (per-caller secret, delegated token or purpose-bound grant; [API](../api/activity-grpc.md)); Progress Service GraphQL at `/api/progress/graphql` ([API](../api/progress-graphql.md)) |
+| Progress Service | ✅ M6 | `progress_db`: activity/plan/workout projections, weekly/monthly aggregates, idempotent ordered consumer with dead letters, freshness, rebuild/verify CLI from the source services ([architecture](progress-service.md), [formulas](analytics-projections.md), [rebuild](../development/analytics-rebuild.md)) |
 | AI Coach Service | ✅ M5 (mock coach by default; Groq verified live 2026-12-10 via the opt-in test) | `coach_db`: conversations, messages (no prompts stored), workout feedback, plan-change proposals with a state machine; context from User/Activity/Training APIs (token relay, bounded windows, independent failure per source); strict JSON output, one repair, bounded retries, rate limit and daily token budget; proposals validated and applied **only** by the Training Plan Service after explicit approval (idempotent per proposal, stale detection, `plan.proposal_applied`, undo via restore) ([architecture](ai-coach-service.md), [workflow](plan-change-workflow.md), [API](../api/ai-coach-service.md), [LLM](../integrations/ai-coach-llm.md), [testing](../development/ai-coach-testing.md)) |
 | AKS, Helm, Terraform, ACR, CD | 🕓 M8 | |
 | Prometheus, Grafana, Loki | 🕓 M9 | |
@@ -114,10 +118,10 @@ Rules enforced from the start:
 | REST via Kong | Frontend → services | ✅ routing; endpoints from M2 |
 | REST (internal) | Synchronous service-to-service calls: training → user (preferences, unavailability) and → activity (recent runs), relaying the caller's token | ✅ M4 |
 | REST (internal, versioned) | coach → user/activity/training (context, token relay); coach → training `/internal/v1/proposals` (validate, apply, status; token relay + `X-Internal-Token`) | ✅ M5 |
-| Kafka | Domain events with the common envelope, transactional outbox, idempotent consumers | ✅ M3 producer (activity) · ✅ M4 producer + consumer (training) · M6 progress |
+| Kafka | Domain events with the common envelope, transactional outbox, idempotent consumers | ✅ M3 producer (activity) · ✅ M4 producer + consumer (training) · ✅ M6 consumer (progress) |
 | Internal trigger | Scheduler → `POST /internal/v1/sync/scheduled` (shared token, blocked at Kong) | ✅ M3 (`make trigger-sync`); Azure Function in M8 |
-| gRPC | Progress Service → Activity Service (normalized activities) | M6 |
-| GraphQL | Frontend → Progress Service statistics | M6 |
+| gRPC | Progress Service → Activity Service (normalized activities) | ✅ M6 |
+| GraphQL | Frontend → Progress Service statistics | ✅ M6 |
 
 ## Request IDs
 

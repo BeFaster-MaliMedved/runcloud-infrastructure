@@ -12,6 +12,8 @@ dev = [
     "psycopg[binary]~=3.3.10",
     "confluent-kafka~=2.16.2",
     "jsonschema~=4.26.0",
+    "grpcio~=1.86.0",
+    "grpcio-tools~=1.86.0",
     "ruff~=0.17.6",
 ]
 

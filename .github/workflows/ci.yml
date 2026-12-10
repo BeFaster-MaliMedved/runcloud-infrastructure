@@ -56,6 +56,10 @@ jobs:
       - name: Vendored runcloud_auth copies match the canonical package
         working-directory: runcloud-infrastructure
         run: ./scripts/sync-auth.sh --check
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Vendored gRPC code matches contracts/proto
+        working-directory: runcloud-infrastructure
+        run: ./scripts/sync-proto.sh --check
       - name: Start stack (with the test-only identity provider)
         working-directory: runcloud-infrastructure
         run: |
