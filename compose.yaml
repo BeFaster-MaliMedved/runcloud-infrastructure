@@ -197,10 +197,44 @@ services:
     <<: *python-service
     build: ${RUNCLOUD_WORKSPACE:-..}/runcloud-training-service
     image: runcloud/training-service:local
-    environment:
+    environment: &training-env
       <<: *python-service-env
       UVICORN_ROOT_PATH: /api/training
       DATABASE_URL: postgresql+psycopg://training_app:${TRAINING_DB_PASSWORD:?Set TRAINING_DB_PASSWORD in .env}@postgres:5432/training_db
+      # Called with the caller's own access token (token relay) over the internal network.
+      USER_SERVICE_URL: http://user-service:8000
+      ACTIVITY_SERVICE_URL: http://activity-service:8000
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # Plan generation: "mock" (default, deterministic, free) or "openai_compatible" with your
+      # own key in .env (never committed). See docs/integrations/llm-provider.md.
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.groq.com/openai/v1}
+      LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-120b}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-low}
+      LLM_MAX_CONCURRENT: ${LLM_MAX_CONCURRENT:-2}
+
+  training-worker:
+    # Same image as training-service: runs plan generation jobs, consumes activity events
+    # (workout matching) and publishes the outbox. No ports. Starts after training-service,
+    # which applies the migrations.
+    image: runcloud/training-service:local
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    environment:
+      <<: *training-env
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      training-service:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
 
   coach-service:
     <<: *python-service

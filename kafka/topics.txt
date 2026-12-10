@@ -1,5 +1,5 @@
 # RunCloud Kafka topics: <name> <partitions>
-# Replication factor is 1 (single local broker). Business events are defined in later milestones.
+# Replication factor is 1 (single local broker). Event catalogues: docs/events/.
 runcloud.activities 3
 runcloud.training-plans 3
 runcloud.workouts 3

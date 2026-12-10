@@ -9,7 +9,7 @@ DB          ?= user_db
 .PHONY: help env up up-dev down reset ps logs migrate migrate-status db-init psql \
         kafka-topics kafka-describe test test-contracts test-integration test-repos lint \
         clone status sync-auth check-auth test-auth gateway-reload up-devauth \
-        trigger-sync
+        trigger-sync rebuild-projections verify-projections
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -56,6 +56,13 @@ psql: ## Open psql as the superuser (make psql DB=activity_db)
 # ------------------------------------------------------------------ activity sync
 trigger-sync: ## Queue scheduled (incremental) syncs for all healthy connections, like the future timer
 	$(COMPOSE) exec -T activity-service python -m app.cli trigger-scheduled-sync
+
+# ------------------------------------------------------------------ training plans
+rebuild-projections: ## Rebuild the training-plan read model from the event store (PLAN_ID=... for one)
+	$(COMPOSE) exec -T training-service python -m app.cli rebuild-projections $(if $(PLAN_ID),--plan-id $(PLAN_ID))
+
+verify-projections: ## Compare the training-plan read model with a fresh replay of the event store
+	$(COMPOSE) exec -T training-service python -m app.cli verify-projections
 
 # ------------------------------------------------------------------ kafka
 kafka-topics: ## List Kafka topics

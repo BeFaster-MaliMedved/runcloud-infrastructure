@@ -38,7 +38,17 @@ services:
       <<: *test-auth-env
       WORKER_POLL_SECONDS: "0.5"
   training-service:
-    environment: *test-auth-env
+    environment: &training-test-env
+      <<: *test-auth-env
+      # Integration tests never call a real LLM, whatever .env says.
+      LLM_PROVIDER: mock
+      LLM_API_KEY: ""
+      GENERATION_MIN_INTERVAL_SECONDS: "0"
+      GENERATION_DAILY_LIMIT: "1000"
+  training-worker:
+    environment:
+      <<: *training-test-env
+      WORKER_POLL_SECONDS: "0.5"
   coach-service:
     environment: *test-auth-env
   progress-service:
@@ -61,6 +71,8 @@ services:
       activity-worker:
         condition: service_healthy
       training-service:
+        condition: service_healthy
+      training-worker:
         condition: service_healthy
       coach-service:
         condition: service_healthy

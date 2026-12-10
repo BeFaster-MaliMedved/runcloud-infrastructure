@@ -49,6 +49,7 @@ uv run pytest contracts/tests     # from the runcloud-infrastructure root
 ## Event catalogues
 
 - [Activity events](../docs/events/activity-events.md) (`runcloud.activities`, Milestone 3)
+- [Training plan events](../docs/events/training-plan-events.md) (`runcloud.training-plans`, `runcloud.workouts`, Milestone 4)
 
 `aggregate_id` was added to envelope v1 as an **optional** field (backwards compatible: old
 messages without it still validate). It identifies the entity the event is about (e.g. the

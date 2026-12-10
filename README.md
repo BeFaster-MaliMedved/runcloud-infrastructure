@@ -8,14 +8,16 @@ changes for the runner to approve. It is a Cloud Computing course project (Group
 local Docker Compose stack, Kong gateway configuration, PostgreSQL and Kafka setup, the shared
 contracts package, cross-service integration tests and project documentation.
 
-> **Status: Milestone 3 – activity import.** The Activity Service connects a runner's Garmin
-> account (official Garmin Connect **Personal API**, the user's own key) or a clearly labelled
-> **demo data** source, synchronizes runs in a background worker (durable jobs, retries, crash
-> recovery), normalizes and deduplicates them, accepts manual entries and publishes `activity.*`
-> events to Kafka through a transactional outbox. The Garmin adapter was **verified against the
-> live Personal API** (2026-12-10, opt-in test with the owner's key: 41 runs fetched, 40
-> normalized); the automated tests use a stub of Garmin's documented API
-> ([Garmin setup](docs/integrations/garmin-setup.md)).
+> **Status: Milestone 4 – training plans.** The Training Plan Service turns a race goal, the
+> runner's preferences, availability and recent runs into a training plan: generated
+> asynchronously by a worker, validated against training-load rules, previewed as a draft and
+> activated only when the runner accepts it. Plans are **event-sourced** (append-only event store,
+> CQRS projections that can be rebuilt), with a calendar, workout editing with dry-run validation,
+> version history, comparison and restore. Completed runs arriving from the Activity Service on
+> Kafka are matched to planned workouts. Plan generation uses a deterministic **mock provider** by
+> default; the OpenAI-compatible LLM adapter (Groq) is implemented but **has not been tested
+> against the live API** ([LLM provider](docs/integrations/llm-provider.md)).
+> Milestone 3 (Garmin/demo activity import) was verified against the live Garmin Personal API.
 > Milestone 2 (Entra External ID sign-in) still needs its one-time manual tenant setup:
 > [Entra External ID setup](docs/authentication/entra-external-id-setup.md). Implemented versus
 > planned: [architecture overview](docs/architecture/overview.md).
@@ -146,6 +148,7 @@ services `127.0.0.1:8101–8105`): `make up-dev`.
 | OpenAPI docs | http://localhost:8000/api/users/docs (same pattern for every service) |
 | User API (authenticated) | http://localhost:8000/api/users/v1/me (`/preferences`, `/unavailability`) |
 | Activity API (authenticated) | http://localhost:8000/api/activities/v1/activities (`/connection`, `/sync`): [API reference](docs/api/activity-service.md) |
+| Training API (authenticated) | http://localhost:8000/api/training/v1/races, `/v1/plans/...`: [API reference](docs/api/training-plan-service.md) |
 
 PostgreSQL, Kafka, the services' own ports and the Kong Admin API are **not** published by default.
 Gateway conventions: [docs/api/gateway.md](docs/api/gateway.md).
@@ -165,6 +168,21 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
     --bootstrap-server localhost:9092 --topic runcloud.activities --from-beginning
 ```
 
+### Training plans
+
+Sign in, set your training days in **Settings**, open **Training Plan**, set a race goal and
+generate a plan. The `training-worker` container generates it (mock provider unless you configure
+an LLM key in `.env`, see [LLM provider](docs/integrations/llm-provider.md)); preview the draft,
+accept it, then use the calendar to edit, move or complete workouts and **History** to compare or
+restore versions. Runs synced from Garmin/demo data are matched to planned workouts automatically
+or offered as suggestions.
+
+```bash
+make logs S=training-worker   # generation jobs, activity matching, outbox publishing
+make verify-projections       # read model == replay of the event store?
+make rebuild-projections      # rebuild the read model from the event store
+```
+
 ## 7. Migrations
 
 Each service owns its Alembic migrations, in its own repository. In Docker Compose, every service
@@ -181,7 +199,7 @@ cd ../runcloud-user-service && make migrate
 
 | Command (in this repository) | What it runs |
 |---|---|
-| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation; Activity Service end to end (demo connection → worker sync → activities, events consumed from Kafka and validated against the envelope schema, manual entries, user isolation, internal trigger blocked at Kong but working inside the network with the service token) |
+| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation; Activity Service end to end (demo connection → worker sync → activities, events consumed from Kafka and validated against the envelope schema, manual entries, user isolation, internal trigger blocked at Kong but working inside the network with the service token); Training Plan Service end to end (race goal → worker generation with the mock provider → draft → acceptance → calendar → edit with version conflict → restore → `plan.*`/`workout.*` events on Kafka validated against the envelope → an activity event published to Kafka matched by the worker, duplicate ignored; append-only event store; isolation) |
 | `make test-auth` | Unit tests of the shared `runcloud_auth` package (validation, key rotation, IdP outage) |
 | `make check-auth` / `make sync-auth` | Check / update the vendored `runcloud_auth` copy in each service |
 | `make test-contracts` | Unit tests of the shared contracts and auth packages |
@@ -191,8 +209,9 @@ cd ../runcloud-user-service && make migrate
 
 Per repository: `make test` (services, unit tests; database tests when `TEST_DATABASE_URL` is set)
 and `npm test` (frontend, MSAL mocked). No automated test needs Garmin, an LLM API, Azure or a
-Microsoft account; live Entra sign-in is a manual check (setup guide, step 7). The live Garmin
-test is opt-in with your own key ([Garmin setup](docs/integrations/garmin-setup.md#4-testing)).
+Microsoft account (plan generation uses the mock provider); live Entra sign-in is a manual check (setup guide, step 7). The live Garmin
+test is opt-in with your own key ([Garmin setup](docs/integrations/garmin-setup.md#4-testing)); so is the live
+LLM test ([LLM provider](docs/integrations/llm-provider.md#live-test-opt-in)).
 
 ## 9. Troubleshooting
 
@@ -207,6 +226,9 @@ test is opt-in with your own key ([Garmin setup](docs/integrations/garmin-setup.
 | Frontend shows *Unreachable* | Is Kong up (`make ps`)? Is the page opened on an origin allowed by CORS (localhost:3000 / 5173)? |
 | Changed `kong/kong.yml` has no effect | `make gateway-reload` (Kong reads the file only at start/reload) |
 | Sign-in/API errors with Entra (`AADSTS…`, 401, 403, 503) | See the troubleshooting table in the [Entra setup guide](docs/authentication/entra-external-id-setup.md#troubleshooting) |
+| Plan generation stays *Waiting for a worker* | Is `training-worker` healthy (`make ps`)? `make logs S=training-worker` |
+| Plan generation fails with `provider_auth` / `provider_model` | Wrong `LLM_API_KEY` / `LLM_MODEL` in `.env`; or set `LLM_PROVIDER=mock` |
+| `context_invalid` when generating | Set training days (and a long-run day that is one of them) in Settings; check unavailable periods |
 | Sync stays *Queued* | Is `activity-worker` healthy (`make ps`)? `make logs S=activity-worker` |
 | Garmin: *Reconnection required* | The Personal API key expired or was deleted: create a new one in Garmin Connect and connect again |
 | `ACTIVITY_CREDENTIALS_ENCRYPTION_KEYS` / `INTERNAL_SERVICE_TOKEN` missing | Older `.env`: copy these lines from `.env.example` (or generate your own values, see the comments there) |
@@ -221,6 +243,9 @@ More detail: [local development guide](docs/development/local-setup.md).
 - [API gateway conventions](docs/api/gateway.md): routing, health and error formats, CORS
 - [Activity Service architecture](docs/architecture/activity-service.md): sync jobs, outbox, normalization, security
 - [Activity Service API](docs/api/activity-service.md) · [Activity events](docs/events/activity-events.md)
+- [Training Plan Service architecture](docs/architecture/training-plan-service.md) · [Event sourcing and CQRS](docs/architecture/event-sourcing-cqrs.md)
+- [Training Plan Service API](docs/api/training-plan-service.md) · [Training plan events](docs/events/training-plan-events.md)
+- [LLM provider](docs/integrations/llm-provider.md) · [Plan generation rules](docs/development/plan-generation.md)
 - [Garmin API research](docs/integrations/garmin-api-research.md) · [Garmin setup and testing](docs/integrations/garmin-setup.md)
 - [Contracts package](contracts/README.md): event envelope and topic names
 - [Authentication design](docs/authentication/overview.md): token validation, authorization, test identity provider
