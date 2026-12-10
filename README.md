@@ -15,8 +15,9 @@ contracts package, cross-service integration tests and project documentation.
 > CQRS projections that can be rebuilt), with a calendar, workout editing with dry-run validation,
 > version history, comparison and restore. Completed runs arriving from the Activity Service on
 > Kafka are matched to planned workouts. Plan generation uses a deterministic **mock provider** by
-> default; the OpenAI-compatible LLM adapter (Groq) is implemented but **has not been tested
-> against the live API** ([LLM provider](docs/integrations/llm-provider.md)).
+> default; the OpenAI-compatible adapter was **verified live against Groq** (`openai/gpt-oss-120b`,
+> 2026-12-10; on Groq's free tier plans are limited to about 9–10 weeks)
+> ([LLM provider](docs/integrations/llm-provider.md)).
 > Milestone 3 (Garmin/demo activity import) was verified against the live Garmin Personal API.
 > Milestone 2 (Entra External ID sign-in) still needs its one-time manual tenant setup:
 > [Entra External ID setup](docs/authentication/entra-external-id-setup.md). Implemented versus

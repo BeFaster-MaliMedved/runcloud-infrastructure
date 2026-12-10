@@ -1,10 +1,9 @@
 # LLM provider for plan generation
 
-> **Status (2026-12-10): the real LLM integration has NOT been tested against a live API.**
-> Everything below about the OpenAI-compatible provider is implemented from the provider's
-> official documentation and tested against a mocked HTTP transport only. All automated tests,
-> CI and the integration stack use the deterministic **mock provider**. A live check is available
-> as an opt-in test (see [Live test](#live-test-opt-in)) and needs your own API key.
+> **Status (2026-12-10): the real LLM integration was tested live** against Groq
+> (`openai/gpt-oss-120b`, free "on_demand" tier) with the project owner's key, through the opt-in
+> tests below. Results are in [Live verification](#live-verification-2026-12-10). All automated
+> tests, CI and the integration stack still use the deterministic **mock provider**.
 
 ## Providers
 
@@ -25,7 +24,7 @@ plans and events, so a mock plan is never mistaken for an AI-generated one.
 | `LLM_MODEL` | `openai/gpt-oss-120b` | A model that supports strict JSON-schema output |
 | `LLM_API_KEY` | – | **Required** for `openai_compatible`; the service refuses to start without it |
 | `LLM_TIMEOUT_SECONDS` | `120` | Per request |
-| `LLM_MAX_OUTPUT_TOKENS` | `32000` | Sent as `max_completion_tokens` |
+| `LLM_MAX_OUTPUT_TOKENS` | `12000` | Sent as `max_completion_tokens`. Groq counts it into its up-front token estimate (see below); 12000 fits plans up to about 9–10 weeks |
 | `LLM_TEMPERATURE` | `0.2` | |
 | `LLM_REASONING_EFFORT` | `low` | Sent as `reasoning_effort` (empty = not sent) |
 | `LLM_STRICT_SCHEMA` | `true` | `response_format.json_schema.strict` |
@@ -46,7 +45,7 @@ Local stack: put `LLM_PROVIDER=openai_compatible` and `LLM_API_KEY=…` in
     "type": "json_schema",
     "json_schema": {"name": "training_plan", "strict": true, "schema": { … }}
   },
-  "max_completion_tokens": 32000,
+  "max_completion_tokens": 12000,
   "temperature": 0.2,
   "reasoning_effort": "low",
   "stream": false
@@ -72,13 +71,18 @@ converts to metres and seconds. Then the same validation as for every plan appli
 
 | Provider answer | Classification | Job outcome |
 |---|---|---|
+| 413 | `request_too_large` — also Groq's answer when one request's estimated tokens exceed the account's **tokens-per-minute** limit; the provider's explanation is kept in the job error | Failed immediately (waiting does not help) |
 | 401 / 403 | `provider_auth` (configuration) | Failed immediately |
 | 404 (model) | `provider_model` (configuration) | Failed immediately |
 | 429, 498 (capacity) | `rate_limited`, `Retry-After` respected | `retry_pending`, backoff |
 | 5xx, timeouts, connection errors | `provider_unavailable` / `provider_timeout` | `retry_pending`, backoff |
 | 400 "does not match the expected schema", invalid JSON, schema mismatch | invalid output | Repair attempt with the errors |
-| `finish_reason: "length"` | `output_truncated` (invalid output) | Repair attempt |
-| Valid JSON that breaks training rules | validation errors | Repair attempt with the validator's messages; after `GENERATION_REPAIR_ATTEMPTS` → `plan_invalid` |
+| `finish_reason: "length"` | `output_truncated` | Failed immediately with advice (a repair with the same limit would be cut off again) |
+| Valid JSON that breaks training rules | validation errors | Repair attempt; after `GENERATION_REPAIR_ATTEMPTS` → `plan_invalid` |
+
+**Repair requests** resend the original prompt plus the list of problems found, **not** the
+rejected answer. Resending the answer (the first design) doubled the request size and made
+every repair exceed Groq's free-tier limit (observed live: `413`).
 
 The attempt log of a job stores provider, model, duration, token usage and error/validation
 codes — never prompts or responses.
@@ -94,10 +98,29 @@ test checks that prompts carry no identity.
 
 ```bash
 cd runcloud-training-service
+# provider call + parsing + validation + repairs, for a fictional runner (LLM_LIVE_WEEKS, default 6)
 RUNCLOUD_LLM_LIVE_TESTS=1 LLM_API_KEY=<your key> make test-llm-live
+# the full worker path: generate request -> job -> real provider -> draft -> acceptance
+RUNCLOUD_LLM_LIVE_TESTS=1 LLM_API_KEY=<your key> TEST_DATABASE_URL=<dev database> \
+    uv run pytest -m llm_live -s tests/llm_live/test_llm_live_worker.py
 ```
 
-It builds the context of a fictional runner, calls the real provider through the real adapter
-(including repair attempts) and validates the result like the worker does. It prints only counts,
-timings, token usage and validation codes. It is skipped unless both variables are set and is
-never run in CI. **It has not been run yet** (no key was available during Milestone 4).
+Both print only counts, timings, token usage and validation codes, are skipped unless the
+variables are set, and never run in CI. Keep the key outside the repositories.
+
+## Live verification (2026-12-10)
+
+Groq, `openai/gpt-oss-120b`, free tier (limits reported by the API: **8,000 tokens per minute**,
+1,000 requests per minute). One call per minute to stay within the limit.
+
+| Run | Result |
+|---|---|
+| 6-week 10K plan, first prompt version | Valid JSON matching the strict schema (3,589 prompt + 5,959 output tokens, 14 s), but runs on non-training days and back-to-back hard days; the repair request (which resent the answer) was rejected with `413` (over 8,000 TPM). Led to two fixes: explicit `run_dates` per week in the prompt (the model no longer has to work out weekdays) and compact repair requests. |
+| 6-week plan, fixed prompt | **Valid on the first attempt**: 7 weeks, 24 runs, 108 km (2,135 + 6,191 tokens, 13.3 s). |
+| Worker path, 8-week plan, `LLM_MAX_OUTPUT_TOKENS=32000` | `413`: "Limit 8000, Requested 8095" (Groq's up-front estimate includes the output allowance). |
+| Worker path, 8-week plan, `LLM_MAX_OUTPUT_TOKENS=12000` | **Completed on the first call**: 9 weeks, 32 workouts, 212 km (2,167 + 5,361 tokens, 11.7 s), draft accepted, active plan labelled `openai_compatible` / `openai/gpt-oss-120b`. |
+| 16-week plan, `LLM_MAX_OUTPUT_TOKENS=12000` | `413`: "Limit 8000, Requested 8366". |
+
+**Limitation:** with Groq's free tier, plans of more than about 9–10 weeks cannot be generated by
+this model (the job fails with `request_too_large` and Groq's explanation). A higher-limit tier,
+or a model with a higher per-minute limit, removes this. The mock provider has no such limit.

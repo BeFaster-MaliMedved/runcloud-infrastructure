@@ -36,7 +36,7 @@ flowchart LR
     subgraph external["External integrations"]
         entra["Microsoft Entra External ID ✅ code [2]"]
         garmin["Garmin Connect Personal API ✅ adapter [3]"]
-        groq["LLM API (OpenAI-compatible, e.g. Groq)<br/>adapter ✅ · live untested [4] · coach [5]"]
+        groq["LLM API (OpenAI-compatible, Groq)<br/>plans ✅ verified live [4] · coach [5]"]
         func["Azure Functions daily sync [8]"]
     end
 
@@ -77,7 +77,7 @@ flowchart LR
 | Authentication (Entra External ID) | ✅ code · ⚠️ tenant manual | Every service validates access tokens with `runcloud_auth` and has `GET /v1/auth/whoami`; the tenant/app registrations are a manual step ([setup](../authentication/entra-external-id-setup.md), [design](../authentication/overview.md)) |
 | User Service | ✅ | `user_db`: users (`tid`+`oid` identity), runner preferences, unavailability periods; `/v1/me`, `/v1/me/preferences`, `/v1/me/unavailability`; idempotent concurrent-safe provisioning |
 | Activity Service | ✅ (Garmin adapter verified live 2026-12-10) | `activity_db`: Garmin/demo connection (encrypted credentials), durable sync jobs, normalized running activities with deduplication, transactional outbox; worker container; manual entries; `activity.*` events on Kafka ([architecture](activity-service.md), [API](../api/activity-service.md), [events](../events/activity-events.md), [Garmin](../integrations/garmin-api-research.md)) |
-| Training Plan Service | ✅ (mock provider; real LLM adapter implemented, **not tested live**) | `training_db`: race goals, asynchronous generation jobs with leases/retries/repair, drafts, **event-sourced plans** (append-only `plan_events`) with synchronous CQRS projections and rebuild, calendar, workout editing with dry-run validation, version history/compare/restore, deterministic activity matching from Kafka; `training-worker` container ([architecture](training-plan-service.md), [ES/CQRS](event-sourcing-cqrs.md), [API](../api/training-plan-service.md), [events](../events/training-plan-events.md), [LLM](../integrations/llm-provider.md)) |
+| Training Plan Service | ✅ (mock provider by default; Groq verified live 2026-12-10, free tier limits plans to ~9–10 weeks) | `training_db`: race goals, asynchronous generation jobs with leases/retries/repair, drafts, **event-sourced plans** (append-only `plan_events`) with synchronous CQRS projections and rebuild, calendar, workout editing with dry-run validation, version history/compare/restore, deterministic activity matching from Kafka; `training-worker` container ([architecture](training-plan-service.md), [ES/CQRS](event-sourcing-cqrs.md), [API](../api/training-plan-service.md), [events](../events/training-plan-events.md), [LLM](../integrations/llm-provider.md)) |
 | Business events, outbox | ✅ M3 (activity) · ✅ M4 (training) · 🕓 M6 (progress) | Outbox + at-least-once publishing in Activity and Training services; the Training Plan Service consumes `runcloud.activities` idempotently |
 | gRPC (progress → activity), GraphQL (progress) | 🕓 M6 | Activity gRPC **contract** defined in M3 (`contracts/proto/runcloud/activity/v1`) |
 | AI coach (LLM conversations, change proposals) | 🕓 M5 | |

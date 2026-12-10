@@ -68,11 +68,13 @@ flowchart LR
    global concurrency, lease token), status `running`.
 3. The provider returns JSON. It is parsed against the strict schema, converted (km → m,
    minutes → s, stable workout ids derived from the job id) and validated (`validating`).
-4. Invalid output → a **repair** request containing the validator's messages, at most
+4. Invalid output → a **repair** request: the original prompt plus the validator's messages
+   (not the rejected answer, which would double the request size), at most
    `GENERATION_REPAIR_ATTEMPTS` times; then the job fails with `plan_invalid`.
    Transient provider errors (timeouts, 429, 5xx) → `retry_pending` with exponential backoff
    (`Retry-After` respected), at most `GENERATION_MAX_ATTEMPTS`. Configuration errors
-   (401/403/404 model) fail immediately.
+   (401/403/404 model), requests over the provider's per-request token limit (413) and cut-off
+   answers fail immediately with an explanation.
 5. Valid → a `plan_drafts` row, job `completed`. Every write checks the lease token, so a worker
    whose lease was taken over writes nothing.
 6. The user previews and accepts the draft: under a per-user advisory lock, the draft is
