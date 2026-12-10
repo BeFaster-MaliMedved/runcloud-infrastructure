@@ -109,8 +109,15 @@ of the activity.
 
 - The adapter is tested against a **stub that implements exactly the documented contract**
   (token exchange, headers, pagination, 401/403/429/5xx, timeouts, malformed data).
-- **The real Garmin integration has not been tested against the live API** in this milestone. No
-  key was used during development. An opt-in live test exists
-  (`runcloud-activity-service/tests/garmin_live`, see [garmin-setup.md](garmin-setup.md)); until
-  it has passed with a real key, the Garmin integration must be called *implemented but not
-  verified*.
+- **Verified against the live Personal API on 2026-12-10** with the opt-in live test
+  (`runcloud-activity-service/tests/garmin_live`, see [garmin-setup.md](garmin-setup.md)), using
+  the project owner's own key:
+  - the key → access-token exchange works with the documented header, and the response is a JWT
+    whose `exp` is readable;
+  - `activityTypes/simple` returned 10 running type keys (`running` and its subtypes);
+  - activity search over 366 days returned 41 running activities. 40 were normalized, and 1 was
+    skipped as implausible (pace faster than 2:00 /km).
+- **Not verified live:** Garmin's behaviour under rate limiting (none occurred, and none is
+  documented), token renewal after 24 h, results with more than one page (the 41 activities fit
+  in one page of 100), and the full in-app flow with a real key. That flow uses the same adapter
+  and is tested end to end with the demo source and the stub.

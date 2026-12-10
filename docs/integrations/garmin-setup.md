@@ -87,5 +87,6 @@ Tips: type a leading space before the command so it does not go into your shell 
 Never put the key in a committed file, CI or a chat. Delete the key in Garmin Connect after
 testing if you do not need it.
 
-Until this test has passed, the Garmin integration is **implemented but not verified against the
-live API**.
+Status: passed against the live API on 2026-12-10 (366 days: 41 runs fetched, 40 normalized,
+1 skipped). Details: [garmin-api-research.md](garmin-api-research.md#verification-status).
+`GARMIN_LIVE_DAYS` (default 30, max 366) sets the window.

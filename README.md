@@ -12,9 +12,10 @@ contracts package, cross-service integration tests and project documentation.
 > account (official Garmin Connect **Personal API**, the user's own key) or a clearly labelled
 > **demo data** source, synchronizes runs in a background worker (durable jobs, retries, crash
 > recovery), normalizes and deduplicates them, accepts manual entries and publishes `activity.*`
-> events to Kafka through a transactional outbox. The real Garmin path is tested against a stub
-> of Garmin's documented API only; **live verification with a real key is pending** (opt-in test:
-> [Garmin setup](docs/integrations/garmin-setup.md)).
+> events to Kafka through a transactional outbox. The Garmin adapter was **verified against the
+> live Personal API** (2026-12-10, opt-in test with the owner's key: 41 runs fetched, 40
+> normalized); the automated tests use a stub of Garmin's documented API
+> ([Garmin setup](docs/integrations/garmin-setup.md)).
 > Milestone 2 (Entra External ID sign-in) still needs its one-time manual tenant setup:
 > [Entra External ID setup](docs/authentication/entra-external-id-setup.md). Implemented versus
 > planned: [architecture overview](docs/architecture/overview.md).
