@@ -1,11 +1,10 @@
 # LLM integration of the AI Coach
 
-> **Status (Milestone 5): the coach runs on the deterministic mock provider.** The
-> OpenAI-compatible adapter (Groq by default) is implemented, configurable and unit-tested
-> with simulated HTTP responses, but the **coach has not been verified against a live
-> model**. An opt-in live test exists ([below](#live-test-opt-in)). The same adapter design was
-> verified live for plan generation in Milestone 4 ([LLM provider](llm-provider.md)), which
-> does not by itself prove the coach prompt and schema work with a real model.
+> **Status (2026-12-10): the coach was tested live against Groq** (`openai/gpt-oss-120b`, free
+> "on_demand" tier) with the project owner's key, through the opt-in test below: real adapter,
+> prompt, strict schema and output checks. Results: [Live verification](#live-verification-2026-12-10).
+> Not yet tried live: the full stack/UI path with the real model. All automated tests, CI and the
+> integration stack use the deterministic **mock provider**.
 
 ## Providers
 
@@ -108,7 +107,32 @@ RUNCLOUD_LLM_LIVE_TESTS=1 COACH_LLM_API_KEY="$(cat /path/to/your/key)" make test
 
 It sends three messages (a question, a change request, an ambiguous request) for a fictional
 runner through the real adapter, prompt, schema, checks and one repair, and prints only intents,
-operation kinds, token counts and problems. **Not run yet** (Milestone 5 report).
+operation kinds, token counts and problems.
+
+## Live verification (2026-12-10)
+
+Fictional runner, plan with five upcoming workouts (Fri easy, Sat tempo, Mon long, Wed easy,
+Fri intervals), today Thursday 2026-12-10:
+
+| Message | Result | Tokens |
+|---|---|---|
+| "What is my plan for this week?" | `general_question`, schema-valid, no repair | 2198 |
+| "I can't run the day after tomorrow." | `plan_modification`: resolved the date correctly (Saturday 2026-12-12, stated in `assumptions`), proposed `reschedule` of the Saturday tempo run to Sunday 2026-12-13, valid workout id, no repair | 2359 |
+| "Change it." | `clarification_required`, asked which workout and offered examples, no operations | 2016 |
+
+All three: strict-mode JSON accepted by Groq, passed the coach's checks first time, about 2 s
+each. Observations:
+
+- **Training-load quality:** moving the tempo run to Sunday puts it directly before Monday's
+  long run (two hard days in a row), although the prompt says to avoid that. The Training Plan
+  Service treats a newly broken `back_to_back_hard` rule as an **error** for AI proposals, so in
+  the real workflow this proposal would be shown as *invalid* and could not be applied — the
+  safety net works, but the model's first suggestion is not always usable.
+- **Free-tier rate limit:** one coach message costs about 2,000–2,400 tokens and Groq's free tier
+  allows 8,000 tokens per minute, so only about **3 messages per minute** across all users; a
+  fourth within the minute got `429` (retry-after ≈ 6 s, longer than the adapter's 5 s retry
+  cap, so the user sees `503 llm_unavailable` and can retry). Paid tiers lift this.
+
 
 ## Limitations
 

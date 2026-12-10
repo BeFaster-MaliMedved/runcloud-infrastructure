@@ -36,7 +36,7 @@ flowchart LR
     subgraph external["External integrations"]
         entra["Microsoft Entra External ID ✅ code [2]"]
         garmin["Garmin Connect Personal API ✅ adapter [3]"]
-        groq["LLM API (OpenAI-compatible, Groq)<br/>plans ✅ verified live [4] · coach ✅ adapter, not live-verified [5]"]
+        groq["LLM API (OpenAI-compatible, Groq)<br/>plans ✅ verified live [4] · coach ✅ verified live [5]"]
         func["Azure Functions daily sync [8]"]
     end
 
@@ -82,7 +82,7 @@ flowchart LR
 | Training Plan Service | ✅ (mock provider by default; Groq verified live 2026-12-10, free tier limits plans to ~9–10 weeks) | `training_db`: race goals, asynchronous generation jobs with leases/retries/repair, drafts, **event-sourced plans** (append-only `plan_events`) with synchronous CQRS projections and rebuild, calendar, workout editing with dry-run validation, version history/compare/restore, deterministic activity matching from Kafka; `training-worker` container ([architecture](training-plan-service.md), [ES/CQRS](event-sourcing-cqrs.md), [API](../api/training-plan-service.md), [events](../events/training-plan-events.md), [LLM](../integrations/llm-provider.md)) |
 | Business events, outbox | ✅ M3 (activity) · ✅ M4 (training) · 🕓 M6 (progress) | Outbox + at-least-once publishing in Activity and Training services; the Training Plan Service consumes `runcloud.activities` idempotently |
 | gRPC (progress → activity), GraphQL (progress) | 🕓 M6 | Activity gRPC **contract** defined in M3 (`contracts/proto/runcloud/activity/v1`) |
-| AI Coach Service | ✅ M5 (mock coach by default; real-model adapter configurable, **not verified live**) | `coach_db`: conversations, messages (no prompts stored), workout feedback, plan-change proposals with a state machine; context from User/Activity/Training APIs (token relay, bounded windows, independent failure per source); strict JSON output, one repair, bounded retries, rate limit and daily token budget; proposals validated and applied **only** by the Training Plan Service after explicit approval (idempotent per proposal, stale detection, `plan.proposal_applied`, undo via restore) ([architecture](ai-coach-service.md), [workflow](plan-change-workflow.md), [API](../api/ai-coach-service.md), [LLM](../integrations/ai-coach-llm.md), [testing](../development/ai-coach-testing.md)) |
+| AI Coach Service | ✅ M5 (mock coach by default; Groq verified live 2026-12-10 via the opt-in test) | `coach_db`: conversations, messages (no prompts stored), workout feedback, plan-change proposals with a state machine; context from User/Activity/Training APIs (token relay, bounded windows, independent failure per source); strict JSON output, one repair, bounded retries, rate limit and daily token budget; proposals validated and applied **only** by the Training Plan Service after explicit approval (idempotent per proposal, stale detection, `plan.proposal_applied`, undo via restore) ([architecture](ai-coach-service.md), [workflow](plan-change-workflow.md), [API](../api/ai-coach-service.md), [LLM](../integrations/ai-coach-llm.md), [testing](../development/ai-coach-testing.md)) |
 | AKS, Helm, Terraform, ACR, CD | 🕓 M8 | |
 | Prometheus, Grafana, Loki | 🕓 M9 | |
 

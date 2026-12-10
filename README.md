@@ -14,9 +14,9 @@ contracts package, cross-service integration tests and project documentation.
 > proposals** that the Training Plan Service validates; the runner sees a before/after preview and
 > the plan changes **only after explicit acceptance** — idempotently, as one event-sourced version
 > (`plan.proposal_applied`) that restore can undo, and never over a plan that changed meanwhile
-> (stale detection). The coach uses a deterministic **mock model** by default; the
-> OpenAI-compatible adapter is configurable but the coach was **not verified against a live
-> model** ([AI coach LLM](docs/integrations/ai-coach-llm.md)).
+> (stale detection). The coach uses a deterministic **mock model** by default; with Groq
+> (`openai/gpt-oss-120b`) it was **verified live** on 2026-12-10 through the opt-in test (free
+> tier: about 3 messages per minute) ([AI coach LLM](docs/integrations/ai-coach-llm.md)).
 >
 > **Milestone 4 – training plans.** The Training Plan Service turns a race goal, the
 > runner's preferences, availability and recent runs into a training plan: generated
