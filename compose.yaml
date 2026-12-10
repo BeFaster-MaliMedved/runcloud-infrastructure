@@ -214,6 +214,8 @@ services:
       LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-low}
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-12000}
       LLM_MAX_CONCURRENT: ${LLM_MAX_CONCURRENT:-2}
+      # Only the AI Coach knows this secret (internal proposal validation/application).
+      INTERNAL_COACH_TOKEN: ${COACH_INTERNAL_TOKEN:?Set COACH_INTERNAL_TOKEN in .env}
 
   training-worker:
     # Same image as training-service: runs plan generation jobs, consumes activity events
@@ -245,6 +247,18 @@ services:
       <<: *python-service-env
       UVICORN_ROOT_PATH: /api/coach
       DATABASE_URL: postgresql+psycopg://coach_app:${COACH_DB_PASSWORD:?Set COACH_DB_PASSWORD in .env}@postgres:5432/coach_db
+      # Context comes from the other services' APIs with the caller's own token (never their
+      # databases); proposals go to the Training Plan Service's internal endpoints.
+      USER_SERVICE_URL: http://user-service:8000
+      ACTIVITY_SERVICE_URL: http://activity-service:8000
+      TRAINING_SERVICE_URL: http://training-service:8000
+      INTERNAL_COACH_TOKEN: ${COACH_INTERNAL_TOKEN:?Set COACH_INTERNAL_TOKEN in .env}
+      # Coach chat model: "mock" (default) or "openai_compatible" with your own key in .env.
+      COACH_LLM_PROVIDER: ${COACH_LLM_PROVIDER:-mock}
+      COACH_LLM_BASE_URL: ${COACH_LLM_BASE_URL:-https://api.groq.com/openai/v1}
+      COACH_LLM_MODEL: ${COACH_LLM_MODEL:-openai/gpt-oss-120b}
+      COACH_LLM_API_KEY: ${COACH_LLM_API_KEY:-}
+      COACH_LLM_MAX_OUTPUT_TOKENS: ${COACH_LLM_MAX_OUTPUT_TOKENS:-4000}
 
   progress-service:
     <<: *python-service

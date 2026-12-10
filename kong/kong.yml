@@ -55,8 +55,11 @@ services:
     url: http://coach-service:8000
     connect_timeout: 5000
     write_timeout: 30000
-    read_timeout: 30000
-    retries: 1
+    # A chat answer waits for the LLM (COACH_LLM_TIMEOUT_SECONDS 45 s, one retry).
+    read_timeout: 100000
+    # No gateway retries: a retried POST would call the LLM twice. The API is idempotent per
+    # client_message_id / proposal id, so the client retries safely instead.
+    retries: 0
     routes:
       - name: coach
         paths: [/api/coach]

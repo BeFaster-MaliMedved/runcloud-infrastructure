@@ -122,6 +122,32 @@ the plan, date already taken, invalid segments …; `details` lists the issues).
 | POST | `/v1/matches/{activity_id}/confirm` | `{"workout_id": …}`: match to this workout (`409 workout_already_matched` if it has another run) |
 | POST | `/v1/matches/{activity_id}/reject` | Not a planned workout → `204`; also undoes an automatic match |
 
+## Internal: AI Coach proposals
+
+Called **only by the AI Coach Service**, never by clients: `/api/*/internal` is blocked at Kong
+(404). Each request needs the user's bearer token (relayed by the coach, so ownership is checked
+as usual) **and** `X-Internal-Token: <INTERNAL_COACH_TOKEN>` (≥ 32 characters, compared in
+constant time; `401` if wrong). Without a configured secret the endpoints answer `503
+not_configured`. Contract and states: [plan-change workflow](../architecture/plan-change-workflow.md).
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/internal/v1/proposals/validate` | Body: proposal (`schema_version` 1, `proposal_id`, `plan_id`, `base_version`, `operations` 1–40, `origin`). → `200 {"proposal_id", "plan_id", "base_version", "current_version", "valid", "errors", "warnings", "changes": [{"op", "workout_id", "before", "after"}]}`. Nothing is saved |
+| POST | `/internal/v1/proposals/apply` | Same body + `approved_at`. → `200 {"proposal_id", "plan_id", "status": "applied" or "already_applied", "base_version", "applied_version", "warnings"}` |
+| GET | `/internal/v1/proposals/{proposal_id}` | `200` (as above, `already_applied`) if applied; `404 not_applied` otherwise |
+
+| Status | Code | When |
+|---|---|---|
+| 404 | `plan_not_found`, `proposal_not_found` | Missing or another user's |
+| 409 | `stale_proposal` | `base_version` ≠ current version (`details.base_version`, `details.current_version`) |
+| 409 | `plan_not_active` | The plan is archived or completed |
+| 409 | `conflict` | The proposal id was already applied to another plan |
+| 422 | `plan_validation` | Apply only: the proposal would make the plan invalid (`details` = issues) |
+| 422 | `validation_error` | Body does not match the schema (unknown fields, wrong op, > 40 operations …) |
+
+Issue codes and the training-load rules that are errors for AI proposals: see the
+[workflow](../architecture/plan-change-workflow.md#validation-training-plan-service).
+
 ## Health
 
 `/health/live`, `/health/ready` (database), `/` — unauthenticated, as for every service.

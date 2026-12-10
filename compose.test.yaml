@@ -50,7 +50,12 @@ services:
       <<: *training-test-env
       WORKER_POLL_SECONDS: "0.5"
   coach-service:
-    environment: *test-auth-env
+    environment:
+      <<: *test-auth-env
+      # Integration tests never call a real LLM, whatever .env says.
+      COACH_LLM_PROVIDER: mock
+      COACH_LLM_API_KEY: ""
+      COACH_MESSAGES_PER_MINUTE: "120"
   progress-service:
     environment: *test-auth-env
 
@@ -88,6 +93,7 @@ services:
       USER_DB_PASSWORD: ${USER_DB_PASSWORD}
       ACTIVITY_DB_PASSWORD: ${ACTIVITY_DB_PASSWORD}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+      COACH_INTERNAL_TOKEN: ${COACH_INTERNAL_TOKEN}
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD}
       COACH_DB_PASSWORD: ${COACH_DB_PASSWORD}
       PROGRESS_DB_PASSWORD: ${PROGRESS_DB_PASSWORD}

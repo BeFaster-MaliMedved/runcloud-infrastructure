@@ -6,7 +6,7 @@ the training worker. Consumer of `runcloud.activities`: see [activity-events.md]
 
 | Topic | Event types |
 |---|---|
-| `runcloud.training-plans` | `plan.created`, `plan.activated`, `plan.archived`, `plan.completed`, `plan.restored` |
+| `runcloud.training-plans` | `plan.created`, `plan.activated`, `plan.archived`, `plan.completed`, `plan.restored`, `plan.proposal_applied` |
 | `runcloud.workouts` | `workout.added`, `workout.updated`, `workout.rescheduled`, `workout.removed`, `workout.completed`, `workout.activity_matched`, `workout.activity_unmatched` |
 
 ## Message format
@@ -37,6 +37,7 @@ credentials (checked in the service tests and through the deployed stack).
 | `plan.archived` | `reason` (`replaced` / `user` / `race_goal_ended`), `replaced_by_plan_id` |
 | `plan.completed` | `race_workout_id` |
 | `plan.restored` | `restored_from_version`, `workouts` (the resulting schedule), `preserved_workout_ids`, `restored_workout_ids`, `removed_workout_ids` |
+| `plan.proposal_applied` | `proposal_id`, `origin` (`ai_coach`), `conversation_id`, `source_message_id`, `approved_at`, `previous_version`, `operations` (the approved proposal, schema v1), `upserted` (resulting workouts that were added or changed), `removed_workout_ids`. One event per applied AI Coach proposal, whatever the number of operations; `causation_id` = the proposal id ([workflow](../architecture/plan-change-workflow.md)) |
 
 ## Workout events
 

@@ -81,8 +81,17 @@ past dates are never changed**: past or completed workouts in the current plan a
 workouts of version *v* that would land on a past date or on a kept workout's date are not
 brought back. If nothing would change, the restore is refused (`409 no_changes`).
 
+## AI Coach proposals
+
+An approved AI Coach proposal is applied as **one** event, `plan.proposal_applied`, whatever the
+number of operations: one version, atomic, with the proposal id, the approved operations and the
+resulting workouts. Added workouts get deterministic ids derived from the proposal id, so replay
+and rebuild produce the same plan. An `applied_proposals` table (written in the same transaction)
+makes applying idempotent per proposal id; it is a technical index, not part of the read model.
+Undo is a normal restore of the previous version ([workflow](plan-change-workflow.md)).
+
 ## Event versioning
 
-`schema_version` is per event type (all are 1 in Milestone 4). A breaking payload change gets a
+`schema_version` is per event type (all are 1 in Milestones 4–5). A breaking payload change gets a
 new version and an upcaster in `parse_payload`, so old events in the store remain readable. Kafka
 consumers receive the same `event_type` and `schema_version` in the shared envelope.

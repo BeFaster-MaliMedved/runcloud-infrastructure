@@ -8,7 +8,17 @@ changes for the runner to approve. It is a Cloud Computing course project (Group
 local Docker Compose stack, Kong gateway configuration, PostgreSQL and Kafka setup, the shared
 contracts package, cross-service integration tests and project documentation.
 
-> **Status: Milestone 4 – training plans.** The Training Plan Service turns a race goal, the
+> **Status: Milestone 5 – AI Coach.** Runners chat with an AI coach that answers from their real
+> plan, recent runs and post-run feedback (context retrieved through the other services' APIs,
+> never their databases). Change requests such as "I can't run on Wednesday" become **structured
+> proposals** that the Training Plan Service validates; the runner sees a before/after preview and
+> the plan changes **only after explicit acceptance** — idempotently, as one event-sourced version
+> (`plan.proposal_applied`) that restore can undo, and never over a plan that changed meanwhile
+> (stale detection). The coach uses a deterministic **mock model** by default; the
+> OpenAI-compatible adapter is configurable but the coach was **not verified against a live
+> model** ([AI coach LLM](docs/integrations/ai-coach-llm.md)).
+>
+> **Milestone 4 – training plans.** The Training Plan Service turns a race goal, the
 > runner's preferences, availability and recent runs into a training plan: generated
 > asynchronously by a worker, validated against training-load rules, previewed as a draft and
 > activated only when the runner accepts it. Plans are **event-sourced** (append-only event store,
@@ -184,6 +194,16 @@ make verify-projections       # read model == replay of the event store?
 make rebuild-projections      # rebuild the read model from the event store
 ```
 
+### AI Coach
+
+Open **AI Coach**, start a conversation and ask about your plan ("What is my training plan for
+this week?", "Was my last run faster than planned?") or for a change ("I can't run on
+Wednesday."). A change arrives as a proposal card with the before/after schedule and any
+warnings; nothing changes until you press **Accept change** (then see **History**, where restore
+undoes it). Give post-run feedback on an activity's page (**How did it feel?**); the coach uses
+it as context. The coach answers with the mock model unless `COACH_LLM_PROVIDER` and
+`COACH_LLM_API_KEY` are set in `.env` ([AI coach LLM](docs/integrations/ai-coach-llm.md)).
+
 ## 7. Migrations
 
 Each service owns its Alembic migrations, in its own repository. In Docker Compose, every service
@@ -200,7 +220,7 @@ cd ../runcloud-user-service && make migrate
 
 | Command (in this repository) | What it runs |
 |---|---|
-| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation; Activity Service end to end (demo connection → worker sync → activities, events consumed from Kafka and validated against the envelope schema, manual entries, user isolation, internal trigger blocked at Kong but working inside the network with the service token); Training Plan Service end to end (race goal → worker generation with the mock provider → draft → acceptance → calendar → edit with version conflict → restore → `plan.*`/`workout.*` events on Kafka validated against the envelope → an activity event published to Kafka matched by the worker, duplicate ignored; append-only event store; isolation) |
+| `make test-integration` | Starts the stack with `compose.test.yaml` (adds a **test-only** identity provider and switches the services to `APP_ENV=test`), then runs cross-service tests on the Compose network and restores the normal configuration. Covers: database isolation (20 negative cross-access cases), Kong routing, CORS, request IDs, rate-limit headers, the 413 body limit, blocked internal routes, Admin API not exposed, Kafka; token validation in all five services (missing, expired, tampered, wrong scope, app-only); User Service onboarding, persistence, isolation and validation; Activity Service end to end (demo connection → worker sync → activities, events consumed from Kafka and validated against the envelope schema, manual entries, user isolation, internal trigger blocked at Kong but working inside the network with the service token); Training Plan Service end to end (race goal → worker generation with the mock provider → draft → acceptance → calendar → edit with version conflict → restore → `plan.*`/`workout.*` events on Kafka validated against the envelope → an activity event published to Kafka matched by the worker, duplicate ignored; append-only event store; isolation); AI Coach end to end with the mock coach (answer from the real plan → proposal validated by the Training Plan Service → nothing changed before acceptance → accept once, duplicate accept idempotent → `plan.proposal_applied` on Kafka → stale proposal after a manual edit → reject → undo via restore; feedback ownership; coach tables only in `coach_db`) |
 | `make test-auth` | Unit tests of the shared `runcloud_auth` package (validation, key rotation, IdP outage) |
 | `make check-auth` / `make sync-auth` | Check / update the vendored `runcloud_auth` copy in each service |
 | `make test-contracts` | Unit tests of the shared contracts and auth packages |
@@ -210,9 +230,10 @@ cd ../runcloud-user-service && make migrate
 
 Per repository: `make test` (services, unit tests; database tests when `TEST_DATABASE_URL` is set)
 and `npm test` (frontend, MSAL mocked). No automated test needs Garmin, an LLM API, Azure or a
-Microsoft account (plan generation uses the mock provider); live Entra sign-in is a manual check (setup guide, step 7). The live Garmin
+Microsoft account (plan generation and the coach use mock providers); live Entra sign-in is a manual check (setup guide, step 7). The live Garmin
 test is opt-in with your own key ([Garmin setup](docs/integrations/garmin-setup.md#4-testing)); so is the live
-LLM test ([LLM provider](docs/integrations/llm-provider.md#live-test-opt-in)).
+LLM tests ([plan generation](docs/integrations/llm-provider.md#live-test-opt-in),
+[AI coach](docs/integrations/ai-coach-llm.md#live-test-opt-in)).
 
 ## 9. Troubleshooting
 
@@ -247,6 +268,8 @@ More detail: [local development guide](docs/development/local-setup.md).
 - [Training Plan Service architecture](docs/architecture/training-plan-service.md) · [Event sourcing and CQRS](docs/architecture/event-sourcing-cqrs.md)
 - [Training Plan Service API](docs/api/training-plan-service.md) · [Training plan events](docs/events/training-plan-events.md)
 - [LLM provider](docs/integrations/llm-provider.md) · [Plan generation rules](docs/development/plan-generation.md)
+- [AI Coach Service architecture](docs/architecture/ai-coach-service.md) · [Plan-change workflow](docs/architecture/plan-change-workflow.md)
+- [AI Coach Service API](docs/api/ai-coach-service.md) · [AI coach LLM integration](docs/integrations/ai-coach-llm.md) · [AI coach testing](docs/development/ai-coach-testing.md)
 - [Garmin API research](docs/integrations/garmin-api-research.md) · [Garmin setup and testing](docs/integrations/garmin-setup.md)
 - [Contracts package](contracts/README.md): event envelope and topic names
 - [Authentication design](docs/authentication/overview.md): token validation, authorization, test identity provider
